@@ -1,0 +1,213 @@
+from django import forms
+from django.forms import inlineformset_factory, modelform_factory
+
+from .models import Commande, Facture, LigneCommande, Paiement
+
+
+class StyleMixin:
+    """Applique les classes Bootstrap et les bons widgets à tous les champs."""
+
+    def appliquer_style(self):
+        for name, field in self.fields.items():
+            w = field.widget
+            if isinstance(w, forms.CheckboxInput):
+                w.attrs['class'] = 'form-check-input'
+                continue
+            if isinstance(w, forms.Select):
+                w.attrs['class'] = 'form-select'
+            else:
+                w.attrs['class'] = 'form-control'
+            if isinstance(field, forms.DateField):
+                w.input_type = 'date'
+                w.format = '%Y-%m-%d'
+            if isinstance(w, forms.Textarea):
+                w.attrs['rows'] = 3
+
+
+class BaseStyledForm(StyleMixin, forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.appliquer_style()
+
+
+def form_pour(model, exclude=('numero',)):
+    exclude = [f for f in exclude if f in [x.name for x in model._meta.fields]]
+    return modelform_factory(model, form=BaseStyledForm, exclude=exclude)
+
+
+class CommandeForm(BaseStyledForm):
+    class Meta:
+        model = Commande
+        exclude = ['numero']
+
+
+class LigneForm(BaseStyledForm):
+    class Meta:
+        model = LigneCommande
+        fields = ['produit', 'description', 'quantite', 'prix_unitaire']
+
+
+LigneFormSet = inlineformset_factory(Commande, LigneCommande, form=LigneForm, extra=0, can_delete=True, min_num=1, validate_min=True)
+
+
+class FactureForm(BaseStyledForm):
+    class Meta:
+        model = Facture
+        fields = ['commande', 'date', 'date_echeance', 'montant']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        qs = Commande.objects.exclude(statut='annulee').filter(facture__isnull=True)
+        if self.instance.pk:
+            qs = Commande.objects.filter(pk=self.instance.commande_id) | qs
+        self.fields['commande'].queryset = qs.select_related('client')
+        self.fields['montant'].required = False
+        self.fields['montant'].help_text = 'Laisser vide pour reprendre le total de la commande.'
+
+    def clean(self):
+        data = super().clean()
+        if data.get('commande') and not data.get('montant'):
+            data['montant'] = data['commande'].total
+        return data
+
+
+class PaiementForm(BaseStyledForm):
+    class Meta:
+        model = Paiement
+        fields = ['facture', 'montant', 'date', 'mode', 'reference']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['facture'].queryset = self.fields['facture'].queryset.select_related('commande__client')
+        self.fields['facture'].label_from_instance = lambda f: f'{f.numero} — {f.commande.client} ({f.montant})'
+
+
+# --------------------------------------------------------------------------- Traitement des documents
+from .docx_engine import DEFAUTS, POLICES  # noqa: E402
+from .models import DocumentWord  # noqa: E402
+
+
+class DocumentWordForm(BaseStyledForm):
+    class Meta:
+        model = DocumentWord
+        fields = ['titre', 'client', 'commande', 'fichier_original']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['fichier_original'].widget.attrs['accept'] = '.docx'
+        self.fields['fichier_original'].help_text = 'Format Word .docx (les anciens fichiers .doc doivent être enregistrés en .docx dans Word).'
+        self.fields['commande'].queryset = Commande.objects.select_related('client')
+
+    def clean_fichier_original(self):
+        f = self.cleaned_data['fichier_original']
+        if f and not f.name.lower().endswith('.docx'):
+            raise forms.ValidationError('Seuls les fichiers Word .docx sont acceptés.')
+        if f and hasattr(f, 'size') and f.size > 50 * 1024 * 1024:
+            raise forms.ValidationError('Fichier trop volumineux (50 Mo maximum).')
+        return f
+
+
+_POL = [(p, p) for p in POLICES]
+_ALIGN = [('justify', 'Justifié'), ('left', 'À gauche'), ('center', 'Centré'), ('right', 'À droite')]
+
+
+def _dec(label, mini, maxi, pas=0.5, aide=''):
+    return forms.FloatField(label=label, min_value=mini, max_value=maxi, help_text=aide,
+                            widget=forms.NumberInput(attrs={'step': pas}))
+
+
+class FormatageForm(StyleMixin, forms.Form):
+    """Toutes les options de mise en forme d'un mémoire / rapport."""
+    GROUPES = [
+        ('Mise en page', 'bi-file-earmark', ['format_papier', 'orientation', 'marge_haut', 'marge_bas', 'marge_gauche', 'marge_droite']),
+        ('Corps du texte', 'bi-fonts', ['police', 'taille', 'interligne', 'alignement', 'retrait', 'espace_avant', 'espace_apres', 'couleur_texte']),
+        ('Titres', 'bi-type-h1', ['detecter_titres', 'titre_police', 'h1_taille', 'h2_taille', 'h3_taille', 'titre_couleur', 'h1_alignement',
+                                  'h2_alignement', 'titre_espace_avant', 'titre_espace_apres', 'titres_gras', 'h1_majuscules',
+                                  'h2_italique', 'h3_italique', 'titres_souligne', 'saut_page_h1', 'numeroter_titres']),
+        ('Table des matières', 'bi-list-ol', ['table_matieres', 'toc_titre', 'toc_niveaux', 'toc_position', 'toc_numeros']),
+        ('Structure du mémoire', 'bi-journal-bookmark', ['page_garde', 'legendes', 'images_centrees', 'tableaux_taille']),
+        ('Pagination, en-tête et pied de page', 'bi-123', ['pagination', 'format_pagination', 'entete', 'pied']),
+        ('Nettoyage', 'bi-stars', ['nettoyer_lignes_vides', 'nettoyer_espaces']),
+    ]
+
+    format_papier = forms.ChoiceField(label='Format du papier', choices=[('A4', 'A4 (21 × 29,7 cm)'), ('A5', 'A5'), ('Letter', 'Lettre US')])
+    orientation = forms.ChoiceField(label='Orientation', choices=[('portrait', 'Portrait'), ('paysage', 'Paysage')])
+    marge_haut = _dec('Marge haut (cm)', 0.5, 6)
+    marge_bas = _dec('Marge bas (cm)', 0.5, 6)
+    marge_gauche = _dec('Marge gauche (cm)', 0.5, 6, aide='Prévoir 3 cm pour la reliure.')
+    marge_droite = _dec('Marge droite (cm)', 0.5, 6)
+
+    police = forms.ChoiceField(label='Police', choices=_POL)
+    taille = forms.ChoiceField(label='Taille (pt)', choices=[(str(t), t) for t in (9, 10, 10.5, 11, 11.5, 12, 13, 14)])
+    interligne = forms.ChoiceField(label='Interligne', choices=[('1.0', 'Simple (1,0)'), ('1.15', '1,15'), ('1.5', '1,5 ligne'), ('2.0', 'Double (2,0)')])
+    alignement = forms.ChoiceField(label='Alignement', choices=_ALIGN)
+    retrait = _dec('Retrait de 1re ligne (cm)', 0, 3, 0.25)
+    espace_avant = forms.IntegerField(label='Espace avant paragraphe (pt)', min_value=0, max_value=48)
+    espace_apres = forms.IntegerField(label='Espace après paragraphe (pt)', min_value=0, max_value=48)
+    couleur_texte = forms.CharField(label='Couleur du texte', widget=forms.TextInput(attrs={'type': 'color'}))
+
+    detecter_titres = forms.BooleanField(label='Détecter automatiquement les titres (Chapitre, 1., 1.1, Introduction...)', required=False)
+    titre_police = forms.ChoiceField(label='Police des titres', choices=_POL)
+    h1_taille = forms.IntegerField(label='Taille titre niveau 1', min_value=10, max_value=36)
+    h2_taille = forms.IntegerField(label='Taille titre niveau 2', min_value=9, max_value=30)
+    h3_taille = forms.IntegerField(label='Taille titre niveau 3', min_value=8, max_value=24)
+    titre_couleur = forms.CharField(label='Couleur des titres', widget=forms.TextInput(attrs={'type': 'color'}))
+    h1_alignement = forms.ChoiceField(label='Alignement titre 1', choices=_ALIGN[1:])
+    h2_alignement = forms.ChoiceField(label='Alignement titres 2 et 3', choices=_ALIGN[1:])
+    titre_espace_avant = forms.IntegerField(label='Espace avant titre (pt)', min_value=0, max_value=72)
+    titre_espace_apres = forms.IntegerField(label='Espace après titre (pt)', min_value=0, max_value=72)
+    titres_gras = forms.BooleanField(label='Titres en gras', required=False)
+    h1_majuscules = forms.BooleanField(label='Titres de niveau 1 en MAJUSCULES', required=False)
+    h2_italique = forms.BooleanField(label='Titres de niveau 2 en italique', required=False)
+    h3_italique = forms.BooleanField(label='Titres de niveau 3 en italique', required=False)
+    titres_souligne = forms.BooleanField(label='Titres soulignés', required=False)
+    saut_page_h1 = forms.BooleanField(label='Chaque chapitre (titre 1) commence sur une nouvelle page', required=False)
+    numeroter_titres = forms.BooleanField(label='Numéroter les titres (1., 1.1, 1.1.1)', required=False)
+
+    page_garde = forms.BooleanField(label='La 1re page est une page de garde (ne pas la modifier, sans numéro)', required=False)
+    table_matieres = forms.BooleanField(label='Ajouter une table des matières', required=False)
+    toc_titre = forms.CharField(label='Titre de la table', required=False, max_length=80,
+                                widget=forms.TextInput(attrs={'list': 'toc-titres'}))
+    toc_niveaux = forms.ChoiceField(label='Niveaux de titres inclus', required=False, choices=[('1', 'Titres 1 seulement'), ('2', 'Titres 1 et 2'), ('3', 'Titres 1, 2 et 3')])
+    toc_position = forms.ChoiceField(label='Emplacement', required=False, choices=[('apres_garde', 'Après la page de garde'), ('debut', 'Au tout début du document'),
+                                                                 ('fin', 'À la fin du document')])
+    toc_numeros = forms.BooleanField(label='Afficher les numéros de page (avec points de suite)', required=False)
+    legendes = forms.BooleanField(label='Mettre en forme les légendes (Figure, Tableau, Source...)', required=False)
+    images_centrees = forms.BooleanField(label='Centrer les images', required=False)
+    tableaux_taille = forms.IntegerField(label='Taille du texte dans les tableaux (pt)', min_value=7, max_value=14)
+
+    pagination = forms.ChoiceField(label='Numéro de page', choices=[('bas_centre', 'En bas, centré'), ('bas_droite', 'En bas, à droite'),
+                                                                     ('haut_droite', 'En haut, à droite'), ('aucune', 'Aucun')])
+    format_pagination = forms.ChoiceField(label='Format du numéro', choices=[('X', '1'), ('Page X', 'Page 1'), ('X / Y', '1 / 50'),
+                                                                             ('Page X sur Y', 'Page 1 sur 50'), ('- X -', '- 1 -')])
+    entete = forms.CharField(label='Texte de l\'en-tête', required=False, max_length=200)
+    pied = forms.CharField(label='Texte du pied de page', required=False, max_length=200)
+
+    nettoyer_lignes_vides = forms.BooleanField(label='Supprimer les lignes vides en double', required=False)
+    nettoyer_espaces = forms.BooleanField(label='Supprimer les espaces en double', required=False)
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('initial', {})
+        kwargs['initial'] = {**DEFAUTS, **kwargs['initial']}
+        if kwargs['initial'].get('toc_niveaux') is not None:
+            kwargs['initial']['toc_niveaux'] = str(int(kwargs['initial']['toc_niveaux']))
+        for k in ('interligne', 'taille'):
+            v = kwargs['initial'].get(k)
+            if v is not None:
+                kwargs['initial'][k] = str(float(v)) if k == 'interligne' else (str(int(v)) if float(v).is_integer() else str(v))
+        super().__init__(*args, **kwargs)
+        self.appliquer_style()
+        for nom in ('couleur_texte', 'titre_couleur'):
+            self.fields[nom].widget.attrs['class'] = 'form-control form-control-color w-100'
+
+    def groupes(self):
+        return [(titre, icone, [self[n] for n in champs]) for titre, icone, champs in self.GROUPES]
+
+    def parametres(self):
+        d = dict(self.cleaned_data)
+        d['taille'] = float(d['taille'])
+        d['interligne'] = float(d['interligne'])
+        d['toc_niveaux'] = int(d['toc_niveaux'] or DEFAUTS['toc_niveaux'])
+        d['toc_position'] = d['toc_position'] or DEFAUTS['toc_position']
+        d['toc_titre'] = d['toc_titre'].strip() or 'TABLE DES MATIÈRES'
+        return d

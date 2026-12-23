@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Supprimer{% endblock %}
+{% block page_title %}Confirmer la suppression{% endblock %}
+{% block content %}
+<div class="card" style="max-width:560px">
+  <div class="card-body p-4 text-center">
+    <div class="mb-3" style="font-size:3rem;color:#ef4444"><i class="bi bi-exclamation-triangle"></i></div>
+    <h5>Supprimer « {{ objet }} » ?</h5>
+    <p class="text-muted">Cette action est définitive.</p>
+    <form method="post" class="d-flex justify-content-center gap-2">{% csrf_token %}
+      <button class="btn btn-danger px-4"><i class="bi bi-trash me-1"></i> Supprimer</button>
+      <a href="{% url 'liste' module %}" class="btn btn-light">Annuler</a>
+    </form>
+  </div>
+</div>
+{% endblock %}

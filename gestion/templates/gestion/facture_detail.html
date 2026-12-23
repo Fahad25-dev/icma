@@ -1,0 +1,51 @@
+{% extends 'base.html' %}{% load icma_tags %}
+{% block title %}{{ facture.numero }}{% endblock %}
+{% block page_title %}<i class="bi bi-receipt me-2"></i>Facture {{ facture.numero }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3 no-print">
+  <a href="{% url 'liste' 'factures' %}" class="btn btn-light"><i class="bi bi-arrow-left"></i> Retour</a>
+  <a href="{% url 'ajouter' 'paiements' %}?facture={{ facture.pk }}&montant={{ facture.reste|floatformat:'2u' }}&next={{ request.path|urlencode }}" class="btn btn-sky" data-modal-form><i class="bi bi-cash-coin"></i> Enregistrer un paiement</a>
+  <button onclick="window.print()" class="btn btn-outline-sky"><i class="bi bi-printer"></i> Imprimer la facture</button>
+</div>
+<div class="card" style="max-width:950px">
+  <div class="card-body p-5">
+    <div class="d-flex justify-content-between mb-5">
+      <div>
+        <div class="d-flex align-items-center gap-2 mb-2"><div class="d-grid rounded-3" style="width:46px;height:46px;place-items:center;background:var(--sky);color:#fff;font-size:1.4rem"><i class="bi bi-printer-fill"></i></div><h3 class="fw-bold mb-0" style="color:var(--sky-deep)">{{ NOM_ENTREPRISE }}</h3></div>
+        <div class="text-muted small">Imprimerie & solutions graphiques</div>
+      </div>
+      <div class="text-end">
+        <h2 class="fw-bold mb-1" style="color:var(--sky)">FACTURE</h2>
+        <div>N° <strong>{{ facture.numero }}</strong></div>
+        <div class="small text-muted">Date : {{ facture.date|date:'d/m/Y' }} · Échéance : {{ facture.date_echeance|date:'d/m/Y'|default:'—' }}</div>
+        <div class="mt-2">{{ facture.get_statut_display|badge }}</div>
+      </div>
+    </div>
+    <div class="p-3 rounded-3 mb-4" style="background:var(--sky-soft)">
+      <div class="small text-muted">Facturé à</div>
+      <div class="fw-bold">{{ commande.client }}</div>
+      <div class="small">{{ commande.client.adresse }} {{ commande.client.ville }}</div>
+      <div class="small">{{ commande.client.telephone }} {{ commande.client.email }}</div>
+      <div class="small mt-1">Commande : <a href="{% url 'commande_detail' commande.pk %}">{{ commande.numero }}</a></div>
+    </div>
+    <table class="table">
+      <thead><tr><th>Désignation</th><th class="text-end">Qté</th><th class="text-end">P.U.</th><th class="text-end">Total</th></tr></thead>
+      <tbody>{% for l in lignes %}<tr><td><strong>{{ l.produit }}</strong>{% if l.description %}<div class="small text-muted">{{ l.description }}</div>{% endif %}</td><td class="text-end">{{ l.quantite|floatformat:"-2" }}</td><td class="text-end">{{ l.prix_unitaire|money }}</td><td class="text-end">{{ l.total|money }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <div class="d-flex justify-content-end mt-3">
+      <div style="min-width:300px">
+        <div class="d-flex justify-content-between py-1"><span>Sous-total</span><span>{{ commande.sous_total|money }}</span></div>
+        <div class="d-flex justify-content-between py-1"><span>Remise</span><span>- {{ commande.remise|money }}</span></div>
+        <div class="d-flex justify-content-between py-2 border-top fw-bold fs-5" style="color:var(--sky-deep)"><span>Montant facturé</span><span>{{ facture.montant|money }}</span></div>
+        <div class="d-flex justify-content-between py-1 text-success"><span>Déjà payé</span><span>{{ facture.montant_paye|money }}</span></div>
+        <div class="d-flex justify-content-between py-1 fw-bold {% if facture.reste > 0 %}text-danger{% endif %}"><span>Reste à payer</span><span>{{ facture.reste|money }}</span></div>
+      </div>
+    </div>
+    {% if paiements %}
+    <h6 class="mt-4 fw-bold" style="color:var(--sky-deep)">Historique des paiements</h6>
+    <table class="table table-sm"><tbody>{% for p in paiements %}<tr><td>{{ p.date|date:'d/m/Y' }}</td><td>{{ p.get_mode_display }}</td><td>{{ p.reference }}</td><td class="text-end">{{ p.montant|money }}</td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+    <p class="text-center text-muted small mt-5 mb-0">Merci pour votre confiance — {{ NOM_ENTREPRISE }}</p>
+  </div>
+</div>
+{% endblock %}
