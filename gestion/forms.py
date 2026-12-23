@@ -211,3 +211,85 @@ class FormatageForm(StyleMixin, forms.Form):
         d['toc_position'] = d['toc_position'] or DEFAUTS['toc_position']
         d['toc_titre'] = d['toc_titre'].strip() or 'TABLE DES MATIÈRES'
         return d
+
+
+# --------------------------------------------------------------------------- Utilisateurs
+from django.contrib.auth.models import User  # noqa: E402
+
+from .models import Profil  # noqa: E402
+from .permissions import modules_assistant, modules_assistant_defaut  # noqa: E402
+
+
+class UtilisateurForm(StyleMixin, forms.Form):
+    prenom = forms.CharField(label='Prénom', max_length=150)
+    nom = forms.CharField(label='Nom', max_length=150)
+    email = forms.EmailField(label='Adresse e-mail (identifiant de connexion)')
+    telephone = forms.CharField(label='Téléphone', max_length=30, required=False)
+    role = forms.ChoiceField(label='Rôle', choices=Profil.ROLES,
+                             help_text='Administrateur : accès à tout. Assistant(e) : pas d\'accès aux factures, aux paiements ni aux utilisateurs.')
+    actif = forms.BooleanField(label='Compte actif (peut se connecter)', required=False, initial=True)
+    modules = forms.MultipleChoiceField(label='Modules accessibles (assistant)', choices=[], required=False,
+                                        widget=forms.CheckboxSelectMultiple)
+    mot_de_passe = forms.CharField(label='Mot de passe', required=False, min_length=8,
+                                   widget=forms.PasswordInput(render_value=False, attrs={'autocomplete': 'new-password'}))
+    confirmation = forms.CharField(label='Confirmer le mot de passe', required=False,
+                                   widget=forms.PasswordInput(render_value=False, attrs={'autocomplete': 'new-password'}))
+
+    def __init__(self, *args, instance=None, utilisateur_courant=None, **kwargs):
+        self.instance, self.courant = instance, utilisateur_courant
+        if instance is not None and 'initial' not in kwargs:
+            p = instance.profil
+            kwargs['initial'] = {'prenom': instance.first_name, 'nom': instance.last_name, 'email': instance.email,
+                                 'telephone': p.telephone, 'role': p.role, 'actif': instance.is_active,
+                                 'modules': p.modules if p.role == 'assistant' else modules_assistant_defaut()}
+        elif instance is None:
+            kwargs.setdefault('initial', {'role': 'assistant', 'actif': True, 'modules': modules_assistant_defaut()})
+        super().__init__(*args, **kwargs)
+        self.fields['modules'].choices = modules_assistant()
+        self.appliquer_style()
+        self.fields['modules'].widget.attrs['class'] = 'form-check-input'
+        if instance is None:
+            self.fields['mot_de_passe'].required = self.fields['confirmation'].required = True
+        else:
+            self.fields['mot_de_passe'].help_text = 'Laisser vide pour garder le mot de passe actuel.'
+        self.fields['mot_de_passe'].help_text = (self.fields['mot_de_passe'].help_text + ' 8 caractères minimum.').strip()
+
+    def clean_email(self):
+        email = self.cleaned_data['email'].strip().lower()
+        qs = User.objects.filter(email__iexact=email) | User.objects.filter(username__iexact=email)
+        if self.instance is not None:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError('Un compte utilise déjà cette adresse e-mail.')
+        return email
+
+    def clean(self):
+        d = super().clean()
+        if d.get('mot_de_passe') != d.get('confirmation'):
+            self.add_error('confirmation', 'Les deux mots de passe ne sont pas identiques.')
+        if self.instance is not None and self.instance == self.courant:
+            if d.get('role') != 'admin':
+                self.add_error('role', 'Vous ne pouvez pas retirer votre propre rôle d\'administrateur.')
+            if not d.get('actif'):
+                self.add_error('actif', 'Vous ne pouvez pas désactiver votre propre compte.')
+        if d.get('role') == 'assistant' and not d.get('modules'):
+            self.add_error('modules', 'Cochez au moins un module pour cet(te) assistant(e).')
+        return d
+
+    def save(self):
+        d = self.cleaned_data
+        u = self.instance or User()
+        u.username = d['email']
+        u.email = d['email']
+        u.first_name, u.last_name = d['prenom'].strip(), d['nom'].strip()
+        u.is_active = d['actif']
+        u.is_staff = u.is_superuser = d['role'] == 'admin'
+        if d.get('mot_de_passe'):
+            u.set_password(d['mot_de_passe'])
+        u.save()
+        p, _ = Profil.objects.get_or_create(user=u)
+        p.role = d['role']
+        p.telephone = d.get('telephone', '')
+        p.modules = list(d['modules']) if d['role'] == 'assistant' else []
+        p.save()
+        return u

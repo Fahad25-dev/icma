@@ -1,0 +1,68 @@
+{% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors }}</div>{% endif %}
+{% load icma_tags %}
+<h6 class="fw-bold mb-3" style="color:var(--sky-deep)"><i class="bi bi-person me-1"></i> Identité</h6>
+<div class="row g-3 mb-4">
+  {% for name in 'prenom nom email telephone'|split %}{% with field=form|champ:name %}
+  <div class="col-md-6">
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+    {{ field }}
+    {% for e in field.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+  </div>
+  {% endwith %}{% endfor %}
+</div>
+
+<h6 class="fw-bold mb-3" style="color:var(--sky-deep)"><i class="bi bi-shield-check me-1"></i> Rôle et privilèges</h6>
+<div class="row g-3 mb-4">
+  <div class="col-md-6">
+    <label class="form-label" for="{{ form.role.id_for_label }}">{{ form.role.label }} <span class="text-danger">*</span></label>
+    {{ form.role }}
+    {% for e in form.role.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+  </div>
+  <div class="col-md-6 d-flex align-items-end">
+    <div class="form-check mb-2">{{ form.actif }} <label class="form-check-label" for="{{ form.actif.id_for_label }}">{{ form.actif.label }}</label>
+      {% for e in form.actif.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}</div>
+  </div>
+  <div class="col-12">
+    <div class="p-3 rounded-3" style="background:var(--sky-soft);border:1px solid var(--border)" id="bloc-admin">
+      <i class="bi bi-star-fill text-warning me-1"></i> <strong>Administrateur</strong> : accès complet à tous les modules, aux factures, aux paiements et à la gestion des utilisateurs.
+    </div>
+    <div class="p-3 rounded-3" style="background:var(--sky-soft);border:1px solid var(--border)" id="bloc-modules">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <strong style="color:var(--sky-deep)">{{ form.modules.label }}</strong>
+        <span class="small"><a href="#" id="tout-cocher">Tout cocher</a> · <a href="#" id="tout-decocher">Tout décocher</a></span>
+      </div>
+      <div class="row g-1">
+        {% for case in form.modules %}<div class="col-md-6"><div class="form-check">{{ case.tag }} <label class="form-check-label" for="{{ case.id_for_label }}">{{ case.choice_label }}</label></div></div>{% endfor %}
+      </div>
+      {% for e in form.modules.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      <div class="small text-muted mt-2"><i class="bi bi-lock me-1"></i> Factures, Paiements et Utilisateurs ne sont jamais accessibles à un(e) assistant(e).</div>
+    </div>
+  </div>
+</div>
+
+<h6 class="fw-bold mb-3" style="color:var(--sky-deep)"><i class="bi bi-key me-1"></i> Mot de passe</h6>
+<div class="row g-3">
+  {% for name in 'mot_de_passe confirmation'|split %}{% with field=form|champ:name %}
+  <div class="col-md-6">
+    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+    {{ field }}
+    {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+    {% for e in field.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+  </div>
+  {% endwith %}{% endfor %}
+</div>
+<script>
+(function () {
+  const role = document.getElementById('{{ form.role.id_for_label }}');
+  const cases = () => document.querySelectorAll('#bloc-modules input[type=checkbox]');
+  function maj() {
+    const admin = role.value === 'admin';
+    document.getElementById('bloc-admin').style.display = admin ? '' : 'none';
+    document.getElementById('bloc-modules').style.display = admin ? 'none' : '';
+  }
+  role.addEventListener('change', maj);
+  document.getElementById('tout-cocher').addEventListener('click', e => { e.preventDefault(); cases().forEach(c => c.checked = true); });
+  document.getElementById('tout-decocher').addEventListener('click', e => { e.preventDefault(); cases().forEach(c => c.checked = false); });
+  maj();
+})();
+</script>

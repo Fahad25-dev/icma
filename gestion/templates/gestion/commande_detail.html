@@ -5,7 +5,8 @@
 <div class="d-flex flex-wrap gap-2 mb-3 no-print">
   <a href="{% url 'liste' 'commandes' %}" class="btn btn-light"><i class="bi bi-arrow-left"></i> Retour</a>
   <a href="{% url 'commande_modifier' commande.pk %}" class="btn btn-outline-sky" data-modal-form><i class="bi bi-pencil"></i> Modifier</a>
-  {% if facture %}
+  {% if not ACCES.factures %}
+  {% elif facture %}
     <a href="{% url 'facture_detail' facture.pk %}" class="btn btn-sky"><i class="bi bi-receipt"></i> Voir la facture {{ facture.numero }}</a>
   {% elif commande.statut != 'annulee' %}
     <form method="post" action="{% url 'commande_facturer' commande.pk %}">{% csrf_token %}<button class="btn btn-sky"><i class="bi bi-receipt"></i> Générer la facture</button></form>

@@ -26,9 +26,9 @@
       <a href="{{ item.url }}" class="nav-item-link {% if item.cle == module %}active{% endif %}"><i class="bi {{ item.icone }}"></i> {{ item.titre }}</a>
     {% endfor %}
   {% endfor %}
-  {% if user.is_staff %}
+  {% if EST_ADMIN %}
     <div class="section">Administration</div>
-    <a href="{% url 'admin:auth_user_changelist' %}" class="nav-item-link"><i class="bi bi-shield-lock"></i> Utilisateurs</a>
+    <a href="{% url 'utilisateurs' %}" class="nav-item-link {% if module == 'utilisateurs' %}active{% endif %}"><i class="bi bi-people-fill"></i> Utilisateurs</a>
   {% endif %}
   <a href="#" onclick="document.getElementById('logout-form').submit();return false;" class="nav-item-link mb-4"><i class="bi bi-box-arrow-left"></i> Déconnexion</a>
 </aside>
@@ -41,13 +41,14 @@
       <div class="dropdown">
         <a href="#" class="notif" data-bs-toggle="dropdown"><i class="bi bi-bell"></i>{% if nb_notifications %}<span class="count">{{ nb_notifications }}</span>{% endif %}</a>
         <div class="dropdown-menu dropdown-menu-end p-2" style="min-width:260px">
-          <a class="dropdown-item rounded" href="{% url 'liste' 'matieres' %}"><i class="bi bi-box-seam text-warning me-2"></i>{{ nb_alertes_stock }} matière(s) sous le seuil</a>
-          <a class="dropdown-item rounded" href="{% url 'production' %}"><i class="bi bi-clock-history text-danger me-2"></i>{{ nb_retards }} commande(s) en retard</a>
+          {% if ACCES.matieres %}<a class="dropdown-item rounded" href="{% url 'liste' 'matieres' %}"><i class="bi bi-box-seam text-warning me-2"></i>{{ nb_alertes_stock }} matière(s) sous le seuil</a>{% endif %}
+          {% if ACCES.commandes %}<a class="dropdown-item rounded" href="{% url 'liste' 'commandes' %}"><i class="bi bi-clock-history text-danger me-2"></i>{{ nb_retards }} commande(s) en retard</a>{% endif %}
+          {% if not ACCES.matieres and not ACCES.commandes %}<span class="dropdown-item-text small text-muted">Aucune notification</span>{% endif %}
         </div>
       </div>
       <div class="d-flex align-items-center gap-2">
-        <div class="avatar">{{ user.username|first|upper }}</div>
-        <div class="d-none d-md-block lh-sm"><div class="fw-semibold">{{ user.get_full_name|default:user.username }}</div><small class="text-muted">{% if user.is_superuser %}Administrateur{% else %}Utilisateur{% endif %}</small></div>
+        <div class="avatar">{{ user.first_name|default:user.email|default:user.username|first|upper }}</div>
+        <div class="d-none d-md-block lh-sm"><div class="fw-semibold">{{ user.get_full_name|default:user.username }}</div><small class="text-muted">{% if EST_ADMIN %}Administrateur{% else %}Assistant(e){% endif %}</small></div>
       </div>
     </div>
   </header>

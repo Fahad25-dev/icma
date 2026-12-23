@@ -22,9 +22,10 @@ Pour repartir de zéro avec les données de démo : `python3 manage.py donnees_d
 - `NOM_ENTREPRISE` : nom affiché sur les factures.
 
 ## Menus
-- **Tableau de bord** : indicateurs clés + 15 graphiques (CA, encaissements, dépenses, bénéfice, commandes, clients, produits, stock…), filtre par année.
-- **Ventes** : Traitement des documents (import Word .docx, panneau de mise en forme de mémoire : police, tailles, interligne, marges, titres, numérotation, table des matières, pagination, en-tête/pied ; aperçu ; versions validées téléchargeables), Clients, Devis, Commandes (lignes d'articles, calcul automatique), Suivi production (tableau Kanban), Factures (génération depuis une commande, impression), Paiements (statut de facture mis à jour automatiquement).
+- **Tableau de bord** : indicateurs clés + 14 graphiques (CA, encaissements, dépenses, bénéfice, commandes, clients, produits, stock…), filtre par année.
+- **Ventes** : Traitement des documents (import Word .docx, panneau de mise en forme de mémoire : police, tailles, interligne, marges, titres, numérotation, table des matières, pagination, en-tête/pied ; aperçu ; versions validées téléchargeables), Clients, Commandes (lignes d’articles, calcul automatique, changement de statut depuis le détail), Factures (génération depuis une commande, impression), Paiements (statut de facture mis à jour automatiquement).
 - **Production** : Produits & services, Catégories, Machines.
 - **Stock & achats** : Stock des matières (alertes de seuil), Mouvements de stock (mise à jour automatique des quantités), Fournisseurs.
 - **Gestion** : Employés, Dépenses.
 - **Administration** : Utilisateurs (admin Django).
+- **Utilisateurs** (administrateur) : création des comptes, rôle Administrateur ou Assistant(e), choix des modules accessibles, activation/désactivation, suppression. Un(e) assistant(e) n'a jamais accès aux factures, aux paiements ni aux utilisateurs, et son tableau de bord n'affiche aucun montant facturé ou encaissé.

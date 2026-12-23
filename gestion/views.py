@@ -16,7 +16,8 @@ from django.views.decorators.http import require_POST
 
 from .crud import MODULES
 from .forms import CommandeForm, LigneFormSet
-from .models import (Client, Commande, Depense, Devis, Facture, LigneCommande, Machine, Matiere,
+from .permissions import modules_autorises
+from .models import (Client, Commande, Depense, Facture, LigneCommande, Machine, Matiere,
                      Paiement, Produit)
 
 MOIS = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc']
@@ -63,8 +64,6 @@ def dashboard(request):
     total_impaye = sum(_f(f.reste) for f in Facture.objects.exclude(statut='payee').prefetch_related('paiements'))
     nb_cmd = commandes.count()
     valeur_cmd = _f(lignes.aggregate(s=Sum(MONTANT_LIGNE))['s'])
-    devis_total = Devis.objects.filter(date__year=annee).count()
-    devis_acceptes = Devis.objects.filter(date__year=annee, statut='accepte').count()
 
     # Évolution N-1 pour comparaison
     ca_prec = _f(Facture.objects.filter(date__year=annee - 1).aggregate(s=Sum('montant'))['s'])
@@ -94,7 +93,6 @@ def dashboard(request):
         'benef_mois': benef_mois, 'ca_cumule': ca_cumule,
         'cmd_mois': cmd_mois, 'cmd_mois_prec': cmd_mois_prec, 'clients_mois': clients_mois,
         'statuts': _repartition(commandes, 'statut', Commande.STATUTS),
-        'devis': _repartition(Devis.objects.filter(date__year=annee), 'statut', Devis.STATUTS),
         'depenses_cat': _repartition(depenses, 'categorie', Depense.CATEGORIES, Sum('montant')),
         'modes': _repartition(paiements, 'mode', Paiement.MODES, Sum('montant')),
         'types_clients': _repartition(Client.objects.all(), 'type_client', Client.TYPES),
@@ -113,13 +111,30 @@ def dashboard(request):
         'cmd_en_cours': Commande.objects.filter(statut__in=['attente', 'maquette', 'production']).count(),
         'nb_clients': Client.objects.count(),
         'nouveaux_clients': Client.objects.filter(date_creation__year=annee).count(),
-        'taux_devis': round(devis_acceptes * 100 / devis_total) if devis_total else 0,
         'valeur_stock': sum(_f(m.valeur) for m in Matiere.objects.all()),
         'evol_ca': round((ca - ca_prec) * 100 / ca_prec, 1) if ca_prec else None,
         'taux_recouvrement': round(encaisse * 100 / ca) if ca else 0,
         'machines_ok': Machine.objects.filter(statut='active').count(),
         'machines_total': Machine.objects.count(),
     }
+
+    # Chaque utilisateur ne reçoit que les données des modules auxquels il a accès
+    acces = modules_autorises(request.user)
+    masques = {
+        'factures': (['ca_mois', 'enc_mois', 'dep_mois', 'ca_mois_prec', 'benef_mois', 'ca_cumule', 'modes'],
+                     ['ca', 'encaisse', 'benefice', 'impaye', 'evol_ca', 'taux_recouvrement']),
+        'depenses': (['depenses_cat'], ['depenses']),
+        'commandes': (['statuts', 'cmd_mois', 'cmd_mois_prec', 'top_produits', 'top_clients', 'categories'], ['nb_cmd', 'panier_moyen', 'cmd_en_cours']),
+        'clients': (['clients_mois', 'types_clients'], ['nb_clients', 'nouveaux_clients']),
+        'machines': (['machines'], ['machines_ok', 'machines_total']),
+        'matieres': (['stock'], ['valeur_stock']),
+    }
+    for cle, (cles_graph, cles_kpi) in masques.items():
+        if cle not in acces:
+            for k in cles_graph:
+                charts.pop(k, None)
+            for k in cles_kpi:
+                kpis.pop(k, None)
 
     context = {
         'annee': annee, 'annees': annees, 'kpis': kpis, 'charts': charts,
@@ -128,7 +143,7 @@ def dashboard(request):
                     .exclude(statut__in=['livree', 'annulee']).order_by('date_livraison')[:6]),
         'alertes_stock': Matiere.objects.filter(quantite__lte=F('seuil_alerte'))[:6],
         'impayees': (Facture.objects.select_related('commande__client').exclude(statut='payee')
-                     .prefetch_related('paiements').order_by('date_echeance')[:6]),
+                     .prefetch_related('paiements').order_by('date_echeance')[:6]) if 'factures' in acces else [],
         'top_produits': top_produits,
     }
     return render(request, 'gestion/dashboard.html', context)
@@ -293,17 +308,6 @@ def commande_facturer(request, pk):
     return redirect('facture_detail', pk=facture.pk)
 
 
-@login_required
-def production(request):
-    colonnes = []
-    actifs = ['attente', 'maquette', 'production', 'terminee']
-    qs = Commande.objects.select_related('client', 'responsable', 'machine').prefetch_related('lignes__produit')
-    for code, label in Commande.STATUTS:
-        if code in actifs:
-            colonnes.append({'code': code, 'label': label, 'commandes': qs.filter(statut=code).order_by('date_livraison')})
-    return render(request, 'gestion/production.html', {'colonnes': colonnes, 'actifs': actifs, 'statuts': Commande.STATUTS, 'module': 'production'})
-
-
 # --------------------------------------------------------------------------- Factures
 @login_required
 def facture_detail(request, pk):
@@ -442,3 +446,71 @@ def document_telecharger(request, pk, source):
     suffixe = {'original': 'original', 'brouillon': 'apercu'}.get(source, source)
     nom = f'{slugify(doc.titre) or "document"}_{suffixe}.docx'
     return FileResponse(open(chemin, 'rb'), as_attachment=True, filename=nom)
+
+
+# --------------------------------------------------------------------------- Utilisateurs (administrateur uniquement)
+from django.contrib.auth.models import User  # noqa: E402
+
+from .forms import UtilisateurForm  # noqa: E402
+from .models import Profil  # noqa: E402
+from .permissions import modules_assistant, profil as _profil  # noqa: E402
+
+
+@login_required
+def utilisateurs(request):
+    q = request.GET.get('q', '').strip()
+    qs = User.objects.select_related('profil').order_by('-is_active', 'first_name', 'last_name')
+    if q:
+        qs = qs.filter(Q(first_name__icontains=q) | Q(last_name__icontains=q) | Q(email__icontains=q))
+    role = request.GET.get('role', '')
+    if role in dict(Profil.ROLES):
+        qs = qs.filter(profil__role=role)
+    for u in qs:
+        _profil(u)
+    noms = dict(modules_assistant())
+    return render(request, 'gestion/utilisateurs.html', {
+        'utilisateurs': qs, 'q': q, 'role': role, 'roles': Profil.ROLES, 'noms_modules': noms, 'module': 'utilisateurs',
+        'nb_admins': Profil.objects.filter(role='admin').count(), 'nb_assistants': Profil.objects.filter(role='assistant').count(),
+    })
+
+
+@login_required
+def utilisateur_form(request, pk=None):
+    instance = get_object_or_404(User, pk=pk) if pk else None
+    if instance:
+        _profil(instance)
+    form = UtilisateurForm(request.POST or None, instance=instance, utilisateur_courant=request.user)
+    if request.method == 'POST' and form.is_valid():
+        u = form.save()
+        messages.success(request, f'Compte de {u.get_full_name() or u.email} {"modifié" if pk else "créé"} avec succès.')
+        return _succes(request, reverse('utilisateurs'))
+    ctx = {'form': form, 'objet': instance, 'action': request.get_full_path(), 'module': 'utilisateurs'}
+    if _est_modale(request):
+        return render(request, 'gestion/_utilisateur_modal.html', ctx, status=400 if request.method == 'POST' else 200)
+    return render(request, 'gestion/utilisateur_page.html', ctx)
+
+
+@login_required
+@require_POST
+def utilisateur_supprimer(request, pk):
+    u = get_object_or_404(User, pk=pk)
+    if u == request.user:
+        messages.error(request, 'Vous ne pouvez pas supprimer votre propre compte.')
+    else:
+        nom = u.get_full_name() or u.email
+        u.delete()
+        messages.success(request, f'Le compte de {nom} a été supprimé.')
+    return redirect('utilisateurs')
+
+
+@login_required
+@require_POST
+def utilisateur_activer(request, pk):
+    u = get_object_or_404(User, pk=pk)
+    if u == request.user:
+        messages.error(request, 'Vous ne pouvez pas désactiver votre propre compte.')
+    else:
+        u.is_active = not u.is_active
+        u.save(update_fields=['is_active'])
+        messages.success(request, f'Compte de {u.get_full_name() or u.email} {"activé" if u.is_active else "désactivé"}.')
+    return redirect('utilisateurs')

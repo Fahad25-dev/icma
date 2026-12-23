@@ -1,0 +1,62 @@
+{% extends 'base.html' %}{% load icma_tags %}
+{% block title %}Utilisateurs{% endblock %}
+{% block page_title %}<i class="bi bi-people-fill me-2"></i>Utilisateurs et privilèges{% endblock %}
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="card kpi"><div class="ico"><i class="bi bi-people"></i></div>
+    <div><div class="label">Comptes</div><div class="value">{{ nb_admins|add:nb_assistants }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card kpi"><div class="ico amber"><i class="bi bi-star"></i></div>
+    <div><div class="label">Administrateurs</div><div class="value">{{ nb_admins }}</div></div></div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card kpi"><div class="ico violet"><i class="bi bi-person-badge"></i></div>
+    <div><div class="label">Assistant(e)s</div><div class="value">{{ nb_assistants }}</div></div></div></div>
+</div>
+<div class="card">
+  <div class="card-header flex-wrap">
+    <form class="d-flex flex-wrap gap-2 align-items-center" method="get">
+      <div class="input-group" style="width:260px">
+        <span class="input-group-text bg-white" style="border-color:var(--border)"><i class="bi bi-search"></i></span>
+        <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Nom ou e-mail...">
+      </div>
+      <select name="role" class="form-select" style="width:190px" onchange="this.form.submit()">
+        <option value="">Rôle : tous</option>
+        {% for k, v in roles %}<option value="{{ k }}" {% if k == role %}selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select>
+      {% if q or role %}<a href="?" class="btn btn-link">Réinitialiser</a>{% endif %}
+    </form>
+    <a href="{% url 'utilisateur_ajouter' %}" class="btn btn-sky" data-modal-form><i class="bi bi-person-plus me-1"></i> Créer un compte</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr><th>Utilisateur</th><th>E-mail</th><th>Rôle</th><th>Accès</th><th>Statut</th><th>Dernière connexion</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for u in utilisateurs %}
+        <tr {% if not u.is_active %}style="opacity:.6"{% endif %}>
+          <td><div class="d-flex align-items-center gap-2"><div class="avatar">{{ u.first_name|default:u.email|first|upper }}</div>
+            <div><div class="fw-semibold">{{ u.get_full_name|default:"—" }}{% if u == user %} <span class="badge badge-sky">Vous</span>{% endif %}</div>
+            {% if u.profil.telephone %}<div class="small text-muted">{{ u.profil.telephone }}</div>{% endif %}</div></div></td>
+          <td>{{ u.email }}</td>
+          <td>{% if u.profil.role == 'admin' %}<span class="badge badge-primary"><i class="bi bi-star-fill"></i> Administrateur</span>{% else %}<span class="badge badge-sky">Assistant(e)</span>{% endif %}</td>
+          <td class="small" style="max-width:320px">
+            {% if u.profil.role == 'admin' %}<span class="text-muted">Accès complet</span>
+            {% else %}{% for m in u.profil.modules %}<span class="badge badge-light me-1 mb-1">{{ noms_modules|get:m|default:m }}</span>{% empty %}<span class="text-danger">Aucun module</span>{% endfor %}{% endif %}
+          </td>
+          <td>{% if u.is_active %}<span class="badge badge-success">Actif</span>{% else %}<span class="badge badge-secondary">Désactivé</span>{% endif %}</td>
+          <td class="small">{{ u.last_login|date:'d/m/Y H:i'|default:'Jamais' }}</td>
+          <td class="text-end text-nowrap">
+            <a href="{% url 'utilisateur_modifier' u.pk %}" class="btn btn-outline-sky btn-icon" title="Modifier le compte et les privilèges" data-modal-form><i class="bi bi-pencil"></i></a>
+            {% if u != user %}
+            <form method="post" action="{% url 'utilisateur_activer' u.pk %}" class="d-inline">{% csrf_token %}
+              <button class="btn btn-outline-{% if u.is_active %}warning{% else %}success{% endif %} btn-icon" title="{% if u.is_active %}Désactiver{% else %}Activer{% endif %} le compte"><i class="bi bi-{% if u.is_active %}pause-circle{% else %}play-circle{% endif %}"></i></button>
+            </form>
+            <a href="{% url 'utilisateur_supprimer' u.pk %}" class="btn btn-outline-danger btn-icon" title="Supprimer" data-modal-suppr data-nom="{{ u.get_full_name|default:u.email }}" data-type="le compte de"><i class="bi bi-trash"></i></a>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7" class="text-center text-muted py-5">Aucun utilisateur.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
