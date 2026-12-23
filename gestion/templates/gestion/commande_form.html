@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Commande{% endblock %}
+{% block page_title %}<i class="bi bi-cart3 me-2"></i>{% if commande %}Modifier {{ commande.numero }}{% else %}Nouvelle commande{% endif %}{% endblock %}
+{% block content %}
+<form method="post" novalidate>{% csrf_token %}
+{% include 'gestion/_commande_champs.html' %}
+<div class="mt-3 d-flex gap-2">
+      <button class="btn btn-sky px-4"><i class="bi bi-check2 me-1"></i> Enregistrer la commande</button>
+      <a href="{% if commande %}{% url 'commande_detail' commande.pk %}{% else %}{% url 'liste' 'commandes' %}{% endif %}" class="btn btn-light">Annuler</a>
+    </div>
+</form>
+{% endblock %}

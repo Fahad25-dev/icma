@@ -1,0 +1,105 @@
+<div class="row g-3">
+  <div class="{% if modale %}col-lg-4{% else %}col-xl-4{% endif %}">
+    <div class="card h-100"><div class="card-header"><span><i class="bi bi-info-circle me-1"></i> Informations</span></div>
+      <div class="card-body">
+        {% for field in form %}
+          <div class="mb-3">
+            <label class="form-label">{{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}</label>
+            {{ field }}
+            {% for e in field.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <div class="{% if modale %}col-lg-8{% else %}col-xl-8{% endif %}">
+    <div class="card"><div class="card-header"><span><i class="bi bi-list-check me-1"></i> Articles commandés</span>
+      <button type="button" class="btn btn-outline-sky btn-sm" id="add-line"><i class="bi bi-plus-lg"></i> Ajouter une ligne</button></div>
+      <div class="card-body">
+        {{ formset.management_form }}
+        {% for e in formset.non_form_errors %}<div class="alert alert-danger">{{ e }}</div>{% endfor %}
+        <div class="table-responsive">
+        <table class="table" id="lines">
+          <thead><tr><th style="min-width:180px">Produit</th><th style="min-width:180px">Détails</th><th style="width:110px">Qté</th><th style="width:130px">P.U.</th><th style="width:130px" class="text-end">Total</th><th></th></tr></thead>
+          <tbody>
+          {% for f in formset %}
+            <tr class="line">
+              <td>{{ f.id }}{{ f.produit }}{% for e in f.produit.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>
+              <td>{{ f.description }}</td>
+              <td>{{ f.quantite }}</td>
+              <td>{{ f.prix_unitaire }}{% for e in f.prix_unitaire.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}</td>
+              <td class="text-end fw-semibold line-total">0</td>
+              <td>{% if f.instance.pk %}<label class="btn btn-outline-danger btn-icon" title="Supprimer">{{ f.DELETE }}<i class="bi bi-trash"></i></label>{% else %}<span class="d-none">{{ f.DELETE }}</span><button type="button" class="btn btn-outline-danger btn-icon rm"><i class="bi bi-x"></i></button>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        </div>
+        <div class="d-flex justify-content-end">
+          <div class="p-3 rounded-3" style="background:var(--sky-soft);min-width:280px">
+            <div class="d-flex justify-content-between"><span>Sous-total</span><strong id="st">0</strong></div>
+            <div class="d-flex justify-content-between"><span>Remise</span><strong id="rm">0</strong></div>
+            <hr class="my-2"><div class="d-flex justify-content-between fs-5" style="color:var(--sky-deep)"><span>Total</span><strong id="tt">0</strong></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<template id="empty-line">
+  <tr class="line">
+    <td>{{ formset.empty_form.id }}{{ formset.empty_form.produit }}</td><td>{{ formset.empty_form.description }}</td>
+    <td>{{ formset.empty_form.quantite }}</td><td>{{ formset.empty_form.prix_unitaire }}</td>
+    <td class="text-end fw-semibold line-total">0</td>
+    <td><span class="d-none">{{ formset.empty_form.DELETE }}</span><button type="button" class="btn btn-outline-danger btn-icon rm"><i class="bi bi-x"></i></button></td>
+  </tr>
+</template>
+<script>
+(function () {
+const PRIX = {{ prix_json|safe }};
+const devise = ' {{ DEVISE }}';
+const fmt = v => v.toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + devise;
+const tbody = document.querySelector('#lines tbody');
+const total = document.getElementById('id_lignes-TOTAL_FORMS');
+function recalc() {
+  let st = 0;
+  tbody.querySelectorAll('tr.line').forEach(tr => {
+    const del = tr.querySelector('input[name$="-DELETE"]');
+    const q = parseFloat(tr.querySelector('input[name$="-quantite"]').value) || 0;
+    const p = parseFloat(tr.querySelector('input[name$="-prix_unitaire"]').value) || 0;
+    const t = (del && del.checked) ? 0 : q * p;
+    tr.querySelector('.line-total').textContent = fmt(t);
+    tr.style.opacity = (del && del.checked) ? .4 : 1;
+    st += t;
+  });
+  const r = parseFloat(document.getElementById('id_remise').value) || 0;
+  document.getElementById('st').textContent = fmt(st);
+  document.getElementById('rm').textContent = '- ' + fmt(r);
+  document.getElementById('tt').textContent = fmt(st - r);
+}
+tbody.addEventListener('change', e => {
+  if (e.target.name && e.target.name.endsWith('-produit')) {
+    const pu = e.target.closest('tr').querySelector('input[name$="-prix_unitaire"]');
+    if (PRIX[e.target.value] !== undefined) pu.value = PRIX[e.target.value].toFixed(2);
+  }
+  recalc();
+});
+tbody.addEventListener('input', recalc);
+document.getElementById('id_remise').addEventListener('input', recalc);
+tbody.addEventListener('click', e => {
+  const b = e.target.closest('.rm');
+  if (!b) return;
+  const tr = b.closest('tr');
+  tr.querySelector('input[name$="-DELETE"]').checked = true;
+  tr.style.display = 'none';
+  recalc();
+});
+document.getElementById('add-line').addEventListener('click', () => {
+  const n = parseInt(total.value);
+  const html = document.getElementById('empty-line').innerHTML.replace(/__prefix__/g, n);
+  tbody.insertAdjacentHTML('beforeend', html);
+  total.value = n + 1;
+});
+recalc();
+})();
+</script>

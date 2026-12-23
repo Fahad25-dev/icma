@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {"name": "icma", "runtimeExecutable": "python3", "runtimeArgs": ["manage.py", "runserver", "8000"], "port": 8000}
+  ]
+}

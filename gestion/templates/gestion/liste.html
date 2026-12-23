@@ -1,0 +1,62 @@
+{% extends 'base.html' %}{% load icma_tags %}
+{% block title %}{{ cfg.titre }}{% endblock %}
+{% block page_title %}<i class="bi {{ cfg.icone }} me-2"></i>{{ cfg.titre }}{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="card-header flex-wrap">
+    <form class="d-flex flex-wrap gap-2 align-items-center" method="get">
+      <div class="input-group" style="width:260px">
+        <span class="input-group-text bg-white" style="border-color:var(--border)"><i class="bi bi-search"></i></span>
+        <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Rechercher...">
+      </div>
+      {% if filtre_choix %}
+      <select name="filtre" class="form-select" style="width:200px" onchange="this.form.submit()">
+        <option value="">{{ filtre_label|capfirst }} : tous</option>
+        {% for k, v in filtre_choix %}<option value="{{ k }}" {% if k == filtre_val %}selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button class="btn btn-outline-sky">Filtrer</button>
+      {% if q or filtre_val %}<a href="?" class="btn btn-link">Réinitialiser</a>{% endif %}
+    </form>
+    <div class="d-flex align-items-center gap-3">
+      <span class="sub">{{ total }} enregistrement{{ total|pluralize }}</span>
+      <a href="{{ url_ajout }}" class="btn btn-sky" data-modal-form><i class="bi bi-plus-lg me-1"></i> Ajouter</a>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr>{% for c in cfg.colonnes %}<th>{{ c.1 }}</th>{% endfor %}<th class="text-end">Actions</th></tr></thead>
+      <tbody>
+      {% for obj in page %}
+        <tr>
+          {% for c in cfg.colonnes %}
+            <td>{% if forloop.first and cfg.lien_detail %}<a class="fw-semibold" href="{% url cfg.lien_detail obj.pk %}">{% cellule obj c.0 c.2 %}</a>{% else %}{% cellule obj c.0 c.2 %}{% endif %}</td>
+          {% endfor %}
+          <td class="text-end text-nowrap">
+            {% if cfg.lien_detail %}<a href="{% url cfg.lien_detail obj.pk %}" class="btn btn-outline-sky btn-icon" title="Voir"><i class="bi bi-eye"></i></a>{% endif %}
+            <a href="{% if cfg.url_modif %}{% url cfg.url_modif obj.pk %}{% else %}{% url 'modifier' module obj.pk %}{% endif %}" class="btn btn-outline-sky btn-icon" title="Modifier" data-modal-form><i class="bi bi-pencil"></i></a>
+            <a href="{% url 'supprimer' module obj.pk %}" class="btn btn-outline-danger btn-icon" title="Supprimer" data-modal-suppr data-nom="{{ obj }}" data-type="{{ cfg.singulier }}" data-next="{{ request.get_full_path }}"><i class="bi bi-trash"></i></a>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="{{ cfg.colonnes|length|add:1 }}" class="text-center text-muted py-5"><i class="bi bi-inbox fs-2 d-block mb-2"></i>Aucun enregistrement.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if page.paginator.num_pages > 1 %}
+  <div class="card-body d-flex justify-content-between align-items-center">
+    <span class="text-muted small">Page {{ page.number }} / {{ page.paginator.num_pages }}</span>
+    <ul class="pagination mb-0">
+      {% if page.has_previous %}<li class="page-item"><a class="page-link" href="?{% url_param page=page.previous_page_number %}">&laquo;</a></li>{% endif %}
+      {% for n in page.paginator.page_range %}
+        {% if n >= page.number|add:-2 and n <= page.number|add:2 %}
+        <li class="page-item {% if n == page.number %}active{% endif %}"><a class="page-link" href="?{% url_param page=n %}">{{ n }}</a></li>
+        {% endif %}
+      {% endfor %}
+      {% if page.has_next %}<li class="page-item"><a class="page-link" href="?{% url_param page=page.next_page_number %}">&raquo;</a></li>{% endif %}
+    </ul>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

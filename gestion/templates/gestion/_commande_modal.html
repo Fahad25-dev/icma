@@ -1,0 +1,14 @@
+<form method="post" action="{{ action }}" novalidate data-ajax-form data-taille="modal-xl">{% csrf_token %}
+  <div class="modal-header">
+    <h5 class="modal-title"><i class="bi bi-cart3 me-2"></i>{% if commande %}Modifier la commande {{ commande.numero }}{% else %}Nouvelle commande{% endif %}</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+  </div>
+  <div class="modal-body" style="background:var(--sky-soft)">
+    {% if form.errors or formset.total_error_count %}<div class="alert alert-danger py-2 small"><i class="bi bi-exclamation-circle me-1"></i> Merci de corriger les champs indiqués en rouge.</div>{% endif %}
+    {% with modale=True %}{% include 'gestion/_commande_champs.html' %}{% endwith %}
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+    <button type="submit" class="btn btn-sky px-4"><i class="bi bi-check2 me-1"></i> Enregistrer la commande</button>
+  </div>
+</form>

@@ -1,0 +1,240 @@
+{% extends 'base.html' %}{% load icma_tags %}
+{% block title %}{{ doc.titre }}{% endblock %}
+{% block page_title %}<i class="bi bi-file-earmark-word me-2"></i>{{ doc.titre }}{% endblock %}
+{% block head %}
+<style>
+  .atelier { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 1rem; align-items: start; }
+  @media (max-width: 1199px) { .atelier { grid-template-columns: 1fr; } }
+  .apercu-frame { width: 100%; height: calc(100vh - 230px); min-height: 520px; border: 0; border-radius: 0 0 16px 16px; background: #e8f3fb; display: block; }
+  .panneau { position: sticky; top: 76px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; }
+  .panneau .defile { overflow-y: auto; flex: 1; }
+  .panneau .actions { border-top: 1px solid var(--border); padding: .9rem 1rem; background: #fff; border-radius: 0 0 16px 16px; }
+  .accordion-button { font-weight: 600; color: var(--sky-deep); padding: .8rem 1rem; font-size: .9rem; }
+  .accordion-button:not(.collapsed) { background: var(--sky-soft); color: var(--sky-dark); box-shadow: none; }
+  .accordion-button:focus { box-shadow: none; }
+  .accordion-item { border-color: var(--border); }
+  .panneau .form-label { font-size: .78rem; margin-bottom: .2rem; }
+  .panneau .form-control, .panneau .form-select { padding: .4rem .6rem; font-size: .88rem; }
+  .panneau .form-check-label { font-size: .85rem; }
+  .chargement { position: absolute; inset: 0; background: rgba(255,255,255,.7); display: none; place-items: center; border-radius: 0 0 16px 16px; z-index: 5; }
+  .chargement.actif { display: grid; }
+  .version-item { border: 1px solid var(--border); border-radius: 12px; padding: .7rem .9rem; margin-bottom: .6rem; background: #fff; }
+  .version-item.actuelle { border-color: var(--sky); background: var(--sky-soft); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+  <a href="{% url 'liste' 'documents' %}" class="btn btn-light"><i class="bi bi-arrow-left"></i> Documents</a>
+  <span class="text-muted small"><i class="bi bi-paperclip"></i> {{ doc.nom_fichier }}{% if doc.client %} · {{ doc.client }}{% endif %}{% if doc.commande %} · <a href="{% url 'commande_detail' doc.commande.pk %}">{{ doc.commande }}</a>{% endif %}</span>
+  <span class="ms-auto">{{ doc.get_statut_display|badge }}</span>
+  {% if non_valide %}<span class="badge badge-warning"><i class="bi bi-exclamation-circle"></i> Modifications non validées</span>{% endif %}
+</div>
+
+<div class="atelier">
+  <!-- Aperçu -->
+  <div>
+    <div class="card">
+      <div class="card-header flex-wrap">
+        <span><i class="bi bi-eye me-1"></i> Aperçu</span>
+        <div class="d-flex gap-2 align-items-center flex-wrap">
+          <select id="source" class="form-select form-select-sm" style="width:auto">
+            <option value="brouillon" {% if not version_chargee %}selected{% endif %} {% if not doc.brouillon %}disabled{% endif %}>Mise en forme en cours</option>
+            <option value="original">Document original</option>
+            {% for v in versions %}<option value="v{{ v.numero }}" {% if version_chargee and version_chargee.pk == v.pk %}selected{% endif %}>Version {{ v.numero }} (validée)</option>{% endfor %}
+          </select>
+          <div class="btn-group btn-group-sm">
+            <button class="btn btn-outline-sky" type="button" data-zoom="-0.1" title="Réduire"><i class="bi bi-zoom-out"></i></button>
+            <button class="btn btn-outline-sky" type="button" id="zoom-val" disabled style="min-width:58px">80 %</button>
+            <button class="btn btn-outline-sky" type="button" data-zoom="0.1" title="Agrandir"><i class="bi bi-zoom-in"></i></button>
+          </div>
+          <a id="dl" class="btn btn-sm btn-outline-sky" href="#"><i class="bi bi-download"></i> Télécharger</a>
+        </div>
+      </div>
+      <div class="position-relative">
+        <div class="chargement" id="chargement"><div class="text-center"><div class="spinner-border" style="color:var(--sky)"></div><div class="mt-2 fw-semibold" style="color:var(--sky-dark)">Application de la mise en forme…</div></div></div>
+        <iframe id="apercu" class="apercu-frame" title="Aperçu du document"></iframe>
+      </div>
+    </div>
+
+    <!-- Versions -->
+    <div class="card mt-3">
+      <div class="card-header"><span><i class="bi bi-clock-history me-1"></i> Versions enregistrées</span><span class="sub">{{ versions|length }} version{{ versions|length|pluralize }}</span></div>
+      <div class="card-body">
+        {% for v in versions %}
+          <div class="version-item {% if forloop.first %}actuelle{% endif %} d-flex flex-wrap align-items-center gap-2">
+            <div class="me-auto">
+              <strong>Version {{ v.numero }}</strong>{% if forloop.first %} <span class="badge badge-success">Dernière</span>{% endif %}
+              <div class="small text-muted">{{ v.date|date:'d/m/Y à H:i' }}{% if v.auteur %} · {{ v.auteur.get_full_name|default:v.auteur.username }}{% endif %} · {{ v.parametres.police }} {{ v.parametres.taille|floatformat:"-1" }} pt, interligne {{ v.parametres.interligne|floatformat:"-2" }}</div>
+              {% if v.commentaire %}<div class="small mt-1"><i class="bi bi-chat-left-text"></i> {{ v.commentaire }}</div>{% endif %}
+            </div>
+            <a class="btn btn-sm btn-outline-sky" href="?version={{ v.pk }}" title="Reprendre ces réglages pour les modifier"><i class="bi bi-sliders"></i> Reprendre ces réglages</a>
+            <a class="btn btn-sm btn-sky" href="{% url 'document_telecharger' doc.pk v.source_cle %}"><i class="bi bi-download"></i> .docx</a>
+          </div>
+        {% empty %}
+          <p class="text-muted mb-0 small">Aucune version validée pour l'instant. Réglez la mise en forme, cliquez sur <strong>Appliquer</strong>, vérifiez l'aperçu puis cliquez sur <strong>Valider cette version</strong>.</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Panneau de mise en forme -->
+  <div class="card panneau">
+    <div class="card-header"><span><i class="bi bi-sliders me-1"></i> Mise en forme</span>
+      {% if version_chargee %}<span class="badge badge-sky">Réglages de la v{{ version_chargee.numero }}</span>{% endif %}</div>
+    <form id="form-format" class="d-flex flex-column" style="min-height:0;flex:1" novalidate>{% csrf_token %}
+      <div class="defile">
+        <div class="p-3 border-bottom" style="border-color:var(--border)!important">
+          <label class="form-label">Modèle prédéfini</label>
+          <select id="preset" class="form-select">
+            <option value="">— Choisir un modèle (facultatif) —</option>
+            {% for k, p in presets.items %}<option value="{{ k }}">{{ p.label }}</option>{% endfor %}
+          </select>
+          <div class="form-text">Un modèle remplit les options ; vous pouvez ensuite tout ajuster.</div>
+        </div>
+        <div class="accordion accordion-flush" id="groupes">
+          {% for titre, icone, champs in form.groupes %}
+          <div class="accordion-item">
+            <h2 class="accordion-header"><button class="accordion-button {% if not forloop.first and forloop.counter != 2 %}collapsed{% endif %}" type="button" data-bs-toggle="collapse" data-bs-target="#g{{ forloop.counter }}"><i class="bi {{ icone }} me-2"></i>{{ titre }}</button></h2>
+            <div id="g{{ forloop.counter }}" class="accordion-collapse collapse {% if forloop.first or forloop.counter == 2 %}show{% endif %}">
+              <div class="accordion-body"><div class="row g-2">
+                {% for field in champs %}
+                  {% if field.field.widget.input_type == 'checkbox' %}
+                    <div class="col-12"><div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div></div>
+                  {% else %}
+                    <div class="{% if field.name in 'entete pied police titre_police detecter_titres format_pagination pagination toc_titre toc_niveaux toc_position' %}col-12{% else %}col-6{% endif %}">
+                      <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+                      {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                    </div>
+                  {% endif %}
+                {% endfor %}
+              </div></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="actions">
+        <div id="erreurs" class="alert alert-danger py-2 small d-none"></div>
+        <div id="info" class="alert alert-info py-2 small d-none" style="background:var(--sky-light);color:var(--sky-deep)"></div>
+        <button type="submit" class="btn btn-sky w-100 mb-2" id="btn-appliquer"><i class="bi bi-magic me-1"></i> Appliquer et voir l'aperçu</button>
+        <button type="button" class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#modal-valider" id="btn-valider" {% if not doc.brouillon %}disabled{% endif %}><i class="bi bi-check2-circle me-1"></i> Valider cette version</button>
+        <button type="button" class="btn btn-link btn-sm w-100 mt-1" id="btn-defaut">Revenir aux réglages par défaut</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Fenêtre de validation -->
+<div class="modal fade" id="modal-valider" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered"><div class="modal-content" style="border-radius:16px">
+    <form method="post" action="{% url 'document_valider' doc.pk %}">{% csrf_token %}
+      <div class="modal-header"><h5 class="modal-title fw-bold" style="color:var(--sky-deep)"><i class="bi bi-check2-circle me-1"></i> Enregistrer cette version</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted">La mise en forme actuellement affichée dans l'aperçu sera enregistrée comme <strong>version {{ versions|length|add:1 }}</strong>. Les versions précédentes restent disponibles.</p>
+        <label class="form-label">Commentaire (facultatif)</label>
+        <input type="text" name="commentaire" class="form-control" maxlength="255" placeholder="Ex. : version corrigée après remarques du directeur">
+        <div id="avert-valider" class="alert alert-warning small mt-3 mb-0 d-none">Vous avez modifié des options sans cliquer sur « Appliquer » : ces dernières modifications ne seront pas incluses.</div>
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button><button class="btn btn-success"><i class="bi bi-save me-1"></i> Valider et enregistrer</button></div>
+    </form>
+  </div></div>
+</div>
+<datalist id="toc-titres"><option value="TABLE DES MATIÈRES"><option value="SOMMAIRE"><option value="Table des matières"><option value="Sommaire"></datalist>
+{{ presets_json|json_script:"presets-data" }}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PRESETS = JSON.parse(JSON.parse(document.getElementById('presets-data').textContent));
+const form = document.getElementById('form-format');
+const iframe = document.getElementById('apercu');
+const source = document.getElementById('source');
+const dl = document.getElementById('dl');
+const URL_APERCU = "{% url 'document_apercu' doc.pk %}";
+const URL_DL = "{% url 'document_telecharger' doc.pk 'SRC' %}";
+let zoom = 0.8, modifie = false;
+
+function chargerApercu() {
+  const src = source.value || 'original';
+  iframe.src = `${URL_APERCU}?source=${src}&t=${Date.now()}`;
+  dl.href = URL_DL.replace('SRC', src);
+}
+iframe.addEventListener('load', () => {
+  try { iframe.contentDocument.body.style.zoom = zoom; } catch (e) {}
+  document.getElementById('chargement').classList.remove('actif');
+});
+document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+  zoom = Math.min(1.6, Math.max(0.4, +(zoom + parseFloat(b.dataset.zoom)).toFixed(1)));
+  document.getElementById('zoom-val').textContent = Math.round(zoom * 100) + ' %';
+  try { iframe.contentDocument.body.style.zoom = zoom; } catch (e) {}
+}));
+source.addEventListener('change', chargerApercu);
+
+function remplir(params) {
+  for (const [k, v] of Object.entries(params)) {
+    const el = form.elements[k];
+    if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!v;
+    else if (el.tagName === 'SELECT') {
+      const val = String(v);
+      const opt = [...el.options].find(o => o.value === val || parseFloat(o.value) === parseFloat(val));
+      if (opt) el.value = opt.value;
+    } else el.value = v;
+  }
+  modifie = true;
+}
+document.getElementById('preset').addEventListener('change', e => { if (PRESETS[e.target.value]) remplir(PRESETS[e.target.value]); });
+document.getElementById('btn-defaut').addEventListener('click', () => { remplir(PRESETS.memoire_classique); document.getElementById('preset').value = ''; });
+form.addEventListener('input', () => { modifie = true; });
+form.addEventListener('change', () => { modifie = true; });
+document.getElementById('modal-valider').addEventListener('show.bs.modal', () => {
+  document.getElementById('avert-valider').classList.toggle('d-none', !modifie);
+});
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('erreurs'), info = document.getElementById('info');
+  err.classList.add('d-none'); info.classList.add('d-none');
+  document.getElementById('chargement').classList.add('actif');
+  document.getElementById('btn-appliquer').disabled = true;
+  try {
+    const r = await fetch("{% url 'document_appliquer' doc.pk %}", {method: 'POST', body: new FormData(form)});
+    const data = await r.json();
+    if (!data.ok) {
+      err.innerHTML = Object.entries(data.erreurs).map(([k, v]) => `<div><strong>${k}</strong> : ${v}</div>`).join('');
+      err.classList.remove('d-none');
+      document.getElementById('chargement').classList.remove('actif');
+      return;
+    }
+    modifie = false;
+    const opt = source.querySelector('option[value="brouillon"]');
+    opt.disabled = false; source.value = 'brouillon';
+    document.getElementById('btn-valider').disabled = false;
+    info.innerHTML = '<i class="bi bi-check-circle"></i> Mise en forme appliquée. Vérifiez l\'aperçu, modifiez si besoin, puis validez.'
+      + (form.elements.table_matieres.checked && data.toc_existante ? '<br><i class="bi bi-info-circle"></i> Le document contient déjà une table des matières : elle est conservée (Word la mettra à jour).' : '')
+      + (form.elements.page_garde.checked && !data.page_garde ? '<br><i class="bi bi-info-circle"></i> Aucune page de garde détectée (pas de saut de page sur la 1re page).' : '');
+    info.classList.remove('d-none');
+    chargerApercu();
+  } catch (ex) {
+    err.textContent = 'Erreur réseau : ' + ex; err.classList.remove('d-none');
+    document.getElementById('chargement').classList.remove('actif');
+  } finally {
+    document.getElementById('btn-appliquer').disabled = false;
+  }
+});
+
+function majToc() {
+  const actif = form.elements.table_matieres.checked;
+  ['toc_titre', 'toc_niveaux', 'toc_position', 'toc_numeros'].forEach(n => {
+    const bloc = form.elements[n].closest('.col-12, .col-6');
+    bloc.style.opacity = actif ? 1 : .45;
+    bloc.style.pointerEvents = actif ? '' : 'none';
+  });
+}
+form.elements.table_matieres.addEventListener('change', majToc);
+const _remplir = remplir; remplir = params => { _remplir(params); majToc(); };
+majToc();
+if (source.value === 'brouillon' && source.selectedOptions[0].disabled) source.value = 'original';
+chargerApercu();
+</script>
+{% endblock %}

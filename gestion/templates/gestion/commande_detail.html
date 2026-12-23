@@ -1,0 +1,50 @@
+{% extends 'base.html' %}{% load icma_tags %}
+{% block title %}{{ commande.numero }}{% endblock %}
+{% block page_title %}<i class="bi bi-cart3 me-2"></i>Commande {{ commande.numero }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap gap-2 mb-3 no-print">
+  <a href="{% url 'liste' 'commandes' %}" class="btn btn-light"><i class="bi bi-arrow-left"></i> Retour</a>
+  <a href="{% url 'commande_modifier' commande.pk %}" class="btn btn-outline-sky" data-modal-form><i class="bi bi-pencil"></i> Modifier</a>
+  {% if facture %}
+    <a href="{% url 'facture_detail' facture.pk %}" class="btn btn-sky"><i class="bi bi-receipt"></i> Voir la facture {{ facture.numero }}</a>
+  {% elif commande.statut != 'annulee' %}
+    <form method="post" action="{% url 'commande_facturer' commande.pk %}">{% csrf_token %}<button class="btn btn-sky"><i class="bi bi-receipt"></i> Générer la facture</button></form>
+  {% endif %}
+  <button onclick="window.print()" class="btn btn-outline-sky"><i class="bi bi-printer"></i> Imprimer</button>
+  <form method="post" action="{% url 'commande_statut' commande.pk %}" class="ms-auto d-flex gap-2">{% csrf_token %}
+    <select name="statut" class="form-select">{% for k, v in statuts %}<option value="{{ k }}" {% if k == commande.statut %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <button class="btn btn-sky text-nowrap">Changer le statut</button>
+  </form>
+</div>
+<div class="row g-3">
+  <div class="col-lg-4">
+    <div class="card h-100"><div class="card-header"><span><i class="bi bi-info-circle me-1"></i> Détails</span>{{ commande.get_statut_display|badge }}</div>
+      <div class="card-body">
+        <dl class="row mb-0">
+          <dt class="col-6 text-muted fw-normal">Client</dt><dd class="col-6 fw-semibold">{{ commande.client }}</dd>
+          <dt class="col-6 text-muted fw-normal">Téléphone</dt><dd class="col-6">{{ commande.client.telephone|default:'—' }}</dd>
+          <dt class="col-6 text-muted fw-normal">Date</dt><dd class="col-6">{{ commande.date|date:'d/m/Y' }}</dd>
+          <dt class="col-6 text-muted fw-normal">Livraison prévue</dt><dd class="col-6 {% if commande.en_retard %}text-danger fw-bold{% endif %}">{{ commande.date_livraison|date:'d/m/Y'|default:'—' }}{% if commande.en_retard %} (retard){% endif %}</dd>
+          <dt class="col-6 text-muted fw-normal">Priorité</dt><dd class="col-6">{{ commande.get_priorite_display|badge }}</dd>
+          <dt class="col-6 text-muted fw-normal">Responsable</dt><dd class="col-6">{{ commande.responsable|default:'—' }}</dd>
+          <dt class="col-6 text-muted fw-normal">Machine</dt><dd class="col-6">{{ commande.machine|default:'—' }}</dd>
+        </dl>
+        {% if commande.notes %}<hr><p class="mb-0 small">{{ commande.notes|linebreaksbr }}</p>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-8">
+    <div class="card h-100"><div class="card-header"><span><i class="bi bi-list-check me-1"></i> Articles</span></div>
+      <div class="table-responsive"><table class="table">
+        <thead><tr><th>Produit</th><th>Détails</th><th class="text-end">Qté</th><th class="text-end">P.U.</th><th class="text-end">Total</th></tr></thead>
+        <tbody>{% for l in lignes %}<tr><td class="fw-semibold">{{ l.produit }}</td><td>{{ l.description|default:'—' }}</td><td class="text-end">{{ l.quantite|floatformat:"-2" }}</td><td class="text-end">{{ l.prix_unitaire|money }}</td><td class="text-end">{{ l.total|money }}</td></tr>{% endfor %}</tbody>
+        <tfoot>
+          <tr><td colspan="4" class="text-end">Sous-total</td><td class="text-end">{{ commande.sous_total|money }}</td></tr>
+          <tr><td colspan="4" class="text-end">Remise</td><td class="text-end">- {{ commande.remise|money }}</td></tr>
+          <tr><td colspan="4" class="text-end fw-bold fs-5" style="color:var(--sky-deep)">Total</td><td class="text-end fw-bold fs-5" style="color:var(--sky-deep)">{{ commande.total|money }}</td></tr>
+        </tfoot>
+      </table></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
