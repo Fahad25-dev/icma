@@ -1,6 +1,6 @@
 """Déclaration des modules CRUD génériques (liste, ajout, modification, suppression)."""
 from .forms import DocumentWordForm, FactureForm, PaiementForm, form_pour
-from .models import (Categorie, Client, Commande, Depense, Devis, DocumentWord, Employe, Facture, Fournisseur,
+from .models import (Categorie, Client, Commande, Depense, DocumentWord, Employe, Facture, Fournisseur,
                      Machine, Matiere, MouvementStock, Paiement, Produit)
 
 # Colonnes : (attribut, libellé, format)  — format : None | 'money' | 'date' | 'badge' | 'bool' | 'qte'
@@ -10,11 +10,6 @@ MODULES = {
         colonnes=[('nom', 'Nom', None), ('get_type_client_display', 'Type', 'badge'), ('telephone', 'Téléphone', None),
                   ('email', 'Email', None), ('ville', 'Ville', None), ('date_creation', 'Inscrit le', 'date')],
         recherche=['nom', 'telephone', 'email', 'ville'], filtre='type_client'),
-    'devis': dict(
-        model=Devis, titre='Devis', icone='bi-file-earmark-text', singulier='devis',
-        colonnes=[('numero', 'N°', None), ('client', 'Client', None), ('objet', 'Objet', None), ('montant', 'Montant', 'money'),
-                  ('date', 'Date', 'date'), ('date_validite', 'Validité', 'date'), ('get_statut_display', 'Statut', 'badge')],
-        recherche=['numero', 'objet', 'client__nom'], filtre='statut', select=['client']),
     'commandes': dict(
         model=Commande, titre='Commandes', icone='bi-cart3', singulier='commande',
         colonnes=[('numero', 'N°', None), ('client', 'Client', None), ('date', 'Date', 'date'),
@@ -91,7 +86,7 @@ for cfg in MODULES.values():
 
 # Organisation du menu latéral
 MENU = [
-    ('Ventes', ['clients', 'devis', 'commandes', 'production', 'factures', 'paiements', 'documents']),
+    ('Ventes', ['clients', 'commandes', 'factures', 'paiements', 'documents']),
     ('Production', ['produits', 'categories', 'machines']),
     ('Stock & achats', ['matieres', 'mouvements', 'fournisseurs']),
     ('Gestion', ['employes', 'depenses']),

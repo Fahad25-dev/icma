@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Utilisateur{% endblock %}
+{% block page_title %}<i class="bi bi-person-gear me-2"></i>{% if objet %}Modifier le compte{% else %}Créer un compte{% endif %}{% endblock %}
+{% block content %}
+<div class="card" style="max-width:860px"><div class="card-body p-4">
+  <form method="post" novalidate autocomplete="off">{% csrf_token %}
+    {% include 'gestion/_utilisateur_champs.html' %}
+    <div class="mt-4 d-flex gap-2"><button class="btn btn-sky px-4">Enregistrer</button><a href="{% url 'utilisateurs' %}" class="btn btn-light">Annuler</a></div>
+  </form>
+</div></div>
+{% endblock %}

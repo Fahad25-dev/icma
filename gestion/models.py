@@ -381,3 +381,15 @@ class VersionDocument(models.Model):
     @property
     def source_cle(self):
         return f'v{self.numero}'
+
+
+class Profil(models.Model):
+    """Rôle et droits d'accès d'un utilisateur de l'application."""
+    ROLES = [('admin', 'Administrateur'), ('assistant', 'Assistant(e)')]
+    user = models.OneToOneField('auth.User', on_delete=models.CASCADE, related_name='profil')
+    role = models.CharField('Rôle', max_length=20, choices=ROLES, default='assistant')
+    modules = models.JSONField('Modules autorisés', default=list, blank=True)
+    telephone = models.CharField('Téléphone', max_length=30, blank=True)
+
+    def __str__(self):
+        return f'{self.user} ({self.get_role_display()})'

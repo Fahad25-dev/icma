@@ -127,12 +127,6 @@ class Command(BaseCommand):
                         Paiement.objects.create(facture=fac, montant=(fac.montant / 2).quantize(Decimal('0.01')), mode='especes',
                                                 date=min(today, fac.date + timedelta(days=random.randint(0, 10))))
 
-            if random.random() < .25:
-                cl = random.choice(clients)
-                Devis.objects.create(client=cl, objet=random.choice(['Impression catalogue', 'Kit communication', 'Signalétique', 'Calendriers fin d\'année', 'Supports salon']),
-                                     montant=random.randint(1500, 40000), date=d, date_validite=d + timedelta(days=30),
-                                     statut=random.choices(['accepte', 'refuse', 'expire', 'envoye', 'brouillon'], [45, 20, 10, 15, 10])[0])
-
         # Dépenses mensuelles
         m = date(debut.year, debut.month, 1)
         while m <= today:

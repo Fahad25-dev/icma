@@ -4,151 +4,147 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
   <div><h5 class="fw-bold mb-0" style="color:var(--sky-deep)">Bonjour {{ user.first_name|default:user.username }} 👋</h5>
-    <span class="text-muted">Voici la situation de l'imprimerie pour l'année {{ annee }}.</span></div>
+    <span class="text-muted">Voici la situation de l'imprimerie pour l'année {{ annee }}{% if not EST_ADMIN %} (vue assistant){% endif %}.</span></div>
   <form method="get" class="d-flex gap-2 align-items-center">
     <label class="text-muted small">Année</label>
     <select name="annee" class="form-select" onchange="this.form.submit()" style="width:120px">
       {% for a in annees %}<option value="{{ a }}" {% if a == annee %}selected{% endif %}>{{ a }}</option>{% endfor %}
     </select>
-    <a href="{% url 'commande_ajouter' %}" class="btn btn-sky text-nowrap" data-modal-form><i class="bi bi-plus-lg"></i> Commande</a>
+    {% if ACCES.commandes %}<a href="{% url 'commande_ajouter' %}" class="btn btn-sky text-nowrap" data-modal-form><i class="bi bi-plus-lg"></i> Commande</a>{% endif %}
   </form>
 </div>
 
 <!-- KPIs -->
 <div class="row g-3 mb-3">
-  <div class="col-sm-6 col-xl-3"><div class="card kpi solid">
+{% if ACCES.factures %}  <div class="col-sm-6 col-xl-3"><div class="card kpi solid">
     <div class="ico"><i class="bi bi-graph-up-arrow"></i></div>
     <div><div class="label">Chiffre d'affaires</div><div class="value">{{ kpis.ca|money }}</div>
       <div class="hint">{% if kpis.evol_ca is not None %}<span class="{% if kpis.evol_ca >= 0 %}trend-up{% else %}trend-down{% endif %}"><i class="bi bi-arrow-{% if kpis.evol_ca >= 0 %}up{% else %}down{% endif %}-short"></i>{{ kpis.evol_ca }} %</span> vs {{ annee|add:-1 }}{% else %}Facturé sur l'année{% endif %}</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico green"><i class="bi bi-cash-stack"></i></div>
     <div><div class="label">Encaissé</div><div class="value">{{ kpis.encaisse|money }}</div><div class="hint">Taux de recouvrement {{ kpis.taux_recouvrement }} %</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+  </div></div>{% endif %}
+{% if ACCES.depenses %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico red"><i class="bi bi-wallet2"></i></div>
     <div><div class="label">Dépenses</div><div class="value">{{ kpis.depenses|money }}</div><div class="hint">Charges de l'année</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico {% if kpis.benefice >= 0 %}green{% else %}red{% endif %}"><i class="bi bi-piggy-bank"></i></div>
     <div><div class="label">Bénéfice net</div><div class="value {% if kpis.benefice < 0 %}text-danger{% endif %}">{{ kpis.benefice|money }}</div><div class="hint">Encaissé − dépenses</div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+{% if ACCES.commandes %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico"><i class="bi bi-cart3"></i></div>
     <div><div class="label">Commandes</div><div class="value">{{ kpis.nb_cmd|nombre }}</div><div class="hint">{{ kpis.cmd_en_cours }} en cours · panier moyen {{ kpis.panier_moyen|money }}</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico amber"><i class="bi bi-hourglass-split"></i></div>
     <div><div class="label">Impayés</div><div class="value">{{ kpis.impaye|money }}</div><div class="hint">Reste à encaisser (toutes factures)</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+  </div></div>{% endif %}
+{% if ACCES.clients %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico violet"><i class="bi bi-people"></i></div>
-    <div><div class="label">Clients</div><div class="value">{{ kpis.nb_clients|nombre }}</div><div class="hint">+{{ kpis.nouveaux_clients }} nouveaux · devis acceptés {{ kpis.taux_devis }} %</div></div>
-  </div></div>
-  <div class="col-sm-6 col-xl-3"><div class="card kpi">
+    <div><div class="label">Clients</div><div class="value">{{ kpis.nb_clients|nombre }}</div><div class="hint">+{{ kpis.nouveaux_clients }} nouveaux</div></div>
+  </div></div>{% endif %}
+{% if ACCES.matieres %}  <div class="col-sm-6 col-xl-3"><div class="card kpi">
     <div class="ico"><i class="bi bi-box-seam"></i></div>
     <div><div class="label">Valeur du stock</div><div class="value">{{ kpis.valeur_stock|money }}</div><div class="hint">{{ nb_alertes_stock }} alerte(s) · {{ kpis.machines_ok }}/{{ kpis.machines_total }} machines en service</div></div>
-  </div></div>
+  </div></div>{% endif %}
 </div>
 
 <!-- Graphiques principaux -->
 <div class="row g-3 mb-3">
-  <div class="col-xl-8"><div class="card h-100">
+{% if ACCES.factures %}  <div class="col-xl-8"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-bar-chart me-1"></i> Chiffre d'affaires, encaissements et dépenses par mois</span><span class="sub">{{ annee }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cFinances"></canvas></div></div>
-  </div></div>
-  <div class="col-xl-4"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.commandes %}  <div class="{% if ACCES.factures %}col-xl-4{% else %}col-xl-6{% endif %}"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-pie-chart me-1"></i> Commandes par statut</span><span class="sub">{{ annee }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cStatuts"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-xl-6"><div class="card h-100">
+{% if ACCES.factures %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-graph-up me-1"></i> CA cumulé — {{ annee }} vs {{ annee|add:-1 }}</span><span class="sub">Progression sur l'année</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cCumul"></canvas></div></div>
-  </div></div>
-  <div class="col-xl-6"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-activity me-1"></i> Bénéfice net mensuel</span><span class="sub">Encaissé − dépenses</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cBenef"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-xl-6"><div class="card h-100">
+{% if ACCES.commandes %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-cart-check me-1"></i> Nombre de commandes par mois</span><span class="sub">{{ annee }} vs {{ annee|add:-1 }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cCommandes"></canvas></div></div>
-  </div></div>
-  <div class="col-xl-6"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.clients %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-person-plus me-1"></i> Nouveaux clients par mois</span><span class="sub">{{ annee }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cClients"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-xl-6"><div class="card h-100">
+{% if ACCES.commandes %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-trophy me-1"></i> Top produits / services (CA)</span><span class="sub">{{ annee }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cProduits"></canvas></div></div>
-  </div></div>
-  <div class="col-xl-6"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.commandes %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-star me-1"></i> Meilleurs clients (CA)</span><span class="sub">{{ annee }}</span></div>
     <div class="card-body"><div class="chart-box"><canvas id="cTopClients"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
+{% if ACCES.commandes %}  <div class="col-md-6 col-xl-4"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-tags me-1"></i> CA par catégorie</span></div>
     <div class="card-body"><div class="chart-box sm"><canvas id="cCategories"></canvas></div></div>
-  </div></div>
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.depenses %}  <div class="col-md-6 col-xl-4"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-wallet2 me-1"></i> Dépenses par catégorie</span></div>
     <div class="card-body"><div class="chart-box sm"><canvas id="cDepenses"></canvas></div></div>
-  </div></div>
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-md-6 col-xl-4"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-credit-card me-1"></i> Encaissements par mode</span></div>
     <div class="card-body"><div class="chart-box sm"><canvas id="cModes"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
-    <div class="card-header"><span><i class="bi bi-file-earmark-text me-1"></i> Devis par statut</span></div>
-    <div class="card-body"><div class="chart-box sm"><canvas id="cDevis"></canvas></div></div>
-  </div></div>
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
+{% if ACCES.clients %}  <div class="col-md-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-person-vcard me-1"></i> Clients par type</span></div>
     <div class="card-body"><div class="chart-box sm"><canvas id="cTypes"></canvas></div></div>
-  </div></div>
-  <div class="col-md-6 col-xl-4"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.machines %}  <div class="col-md-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-gear-wide-connected me-1"></i> État du parc machines</span></div>
     <div class="card-body"><div class="chart-box sm"><canvas id="cMachines"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 
-  <div class="col-12"><div class="card">
+{% if ACCES.matieres %}  <div class="col-12"><div class="card">
     <div class="card-header"><span><i class="bi bi-box-seam me-1"></i> Niveau de stock vs seuil d'alerte</span><a href="{% url 'liste' 'matieres' %}" class="small">Gérer le stock →</a></div>
     <div class="card-body"><div class="chart-box"><canvas id="cStock"></canvas></div></div>
-  </div></div>
+  </div></div>{% endif %}
 </div>
 
 <!-- Tableaux -->
 <div class="row g-3">
-  <div class="col-xl-7"><div class="card h-100">
+{% if ACCES.commandes %}  <div class="col-xl-7"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-clock-history me-1"></i> Dernières commandes</span><a href="{% url 'liste' 'commandes' %}" class="small">Tout voir →</a></div>
     <div class="table-responsive"><table class="table table-hover">
       <thead><tr><th>N°</th><th>Client</th><th>Date</th><th class="text-end">Total</th><th>Statut</th></tr></thead>
       <tbody>{% for c in dernieres_commandes %}<tr><td><a class="fw-semibold" href="{% url 'commande_detail' c.pk %}">{{ c.numero }}</a></td><td>{{ c.client }}</td><td>{{ c.date|date:'d/m/Y' }}</td><td class="text-end">{{ c.total|money }}</td><td>{{ c.get_statut_display|badge }}</td></tr>
       {% empty %}<tr><td colspan="5" class="text-center text-muted py-4">Aucune commande</td></tr>{% endfor %}</tbody>
     </table></div>
-  </div></div>
-  <div class="col-xl-5"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.commandes %}  <div class="col-xl-5"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-exclamation-triangle me-1"></i> Commandes en retard</span><span class="badge badge-danger">{{ nb_retards }}</span></div>
     <div class="table-responsive"><table class="table">
       <thead><tr><th>N°</th><th>Client</th><th>Prévue le</th></tr></thead>
       <tbody>{% for c in retards %}<tr><td><a href="{% url 'commande_detail' c.pk %}">{{ c.numero }}</a></td><td>{{ c.client }}</td><td class="text-danger fw-semibold">{{ c.date_livraison|date:'d/m/Y' }}</td></tr>
       {% empty %}<tr><td colspan="3" class="text-center text-muted py-4"><i class="bi bi-check-circle text-success"></i> Aucun retard</td></tr>{% endfor %}</tbody>
     </table></div>
-  </div></div>
-  <div class="col-xl-6"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.factures %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-receipt me-1"></i> Factures à encaisser</span><a href="{% url 'liste' 'factures' %}" class="small">Tout voir →</a></div>
     <div class="table-responsive"><table class="table">
       <thead><tr><th>N°</th><th>Client</th><th>Échéance</th><th class="text-end">Reste</th></tr></thead>
       <tbody>{% for f in impayees %}<tr><td><a href="{% url 'facture_detail' f.pk %}">{{ f.numero }}</a></td><td>{{ f.commande.client }}</td><td>{{ f.date_echeance|date:'d/m/Y'|default:'—' }}</td><td class="text-end fw-semibold text-danger">{{ f.reste|money }}</td></tr>
       {% empty %}<tr><td colspan="4" class="text-center text-muted py-4">Tout est payé</td></tr>{% endfor %}</tbody>
     </table></div>
-  </div></div>
-  <div class="col-xl-6"><div class="card h-100">
+  </div></div>{% endif %}
+{% if ACCES.matieres %}  <div class="col-xl-6"><div class="card h-100">
     <div class="card-header"><span><i class="bi bi-box-seam me-1"></i> Alertes de stock</span><span class="badge badge-warning">{{ nb_alertes_stock }}</span></div>
     <div class="table-responsive"><table class="table">
       <thead><tr><th>Matière</th><th class="text-end">Stock</th><th class="text-end">Seuil</th><th></th></tr></thead>
@@ -156,7 +152,7 @@
         <td class="text-end"><a href="{% url 'ajouter' 'mouvements' %}?matiere={{ m.pk }}&type_mouvement=entree&next={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-sky" data-modal-form>Réapprovisionner</a></td></tr>
       {% empty %}<tr><td colspan="4" class="text-center text-muted py-4"><i class="bi bi-check-circle text-success"></i> Stock suffisant</td></tr>{% endfor %}</tbody>
     </table></div>
-  </div></div>
+  </div></div>{% endif %}
 </div>
 {{ charts|json_script:"charts-data" }}
 {% endblock %}
@@ -188,6 +184,7 @@ const noGrid = {grid: {display: false}};
 
 function vide(id) {
   const c = document.getElementById(id);
+  if (!c) return;
   c.parentElement.innerHTML = '<div class="h-100 d-grid text-muted small" style="place-items:center">Pas encore de données</div>';
 }
 // Regroupe au-delà de 7 parts dans « Autres » (jamais de couleur générée)
@@ -198,6 +195,7 @@ function plier(o) {
   return {labels: l, data: d};
 }
 function donut(id, o, enArgent) {
+  if (!document.getElementById(id) || !o) return;
   if (!o.data.length || o.data.every(v => !v)) return vide(id);
   o = plier(o);
   new Chart(document.getElementById(id), {
@@ -213,6 +211,7 @@ function donut(id, o, enArgent) {
   });
 }
 function barresH(id, o, couleur) {
+  if (!document.getElementById(id) || !o) return;
   if (!o.data.length) return vide(id);
   new Chart(document.getElementById(id), {
     type: 'bar',
@@ -223,7 +222,7 @@ function barresH(id, o, couleur) {
 }
 
 // 1. Finances mensuelles (même unité → un seul axe)
-new Chart(document.getElementById('cFinances'), {
+document.getElementById('cFinances') && new Chart(document.getElementById('cFinances'), {
   type: 'bar',
   data: {labels: D.mois, datasets: [
     {label: "CA facturé", data: D.ca_mois, backgroundColor: PAL[0], borderRadius: 4, borderSkipped: 'bottom'},
@@ -237,8 +236,8 @@ new Chart(document.getElementById('cFinances'), {
 donut('cStatuts', D.statuts, false);
 
 // 3. CA cumulé N vs N-1
-const cumulPrec = []; D.ca_mois_prec.reduce((a, v, i) => (cumulPrec[i] = a + v), 0);
-new Chart(document.getElementById('cCumul'), {
+const cumulPrec = []; (D.ca_mois_prec || []).reduce((a, v, i) => (cumulPrec[i] = a + v), 0);
+document.getElementById('cCumul') && new Chart(document.getElementById('cCumul'), {
   type: 'line',
   data: {labels: D.mois, datasets: [
     {label: String(D.annee), data: D.ca_cumule, borderColor: PAL[0], backgroundColor: 'rgba(2,132,199,.12)', fill: true, tension: .35, borderWidth: 2, pointRadius: 3},
@@ -248,7 +247,7 @@ new Chart(document.getElementById('cCumul'), {
 });
 
 // 4. Bénéfice net mensuel
-new Chart(document.getElementById('cBenef'), {
+document.getElementById('cBenef') && new Chart(document.getElementById('cBenef'), {
   type: 'bar',
   data: {labels: D.mois, datasets: [{label: 'Bénéfice', data: D.benef_mois, borderRadius: 4,
     backgroundColor: D.benef_mois.map(v => v >= 0 ? '#16a34a' : '#dc2626')}]},
@@ -257,7 +256,7 @@ new Chart(document.getElementById('cBenef'), {
 });
 
 // 5. Commandes par mois N vs N-1
-new Chart(document.getElementById('cCommandes'), {
+document.getElementById('cCommandes') && new Chart(document.getElementById('cCommandes'), {
   type: 'line',
   data: {labels: D.mois, datasets: [
     {label: String(D.annee), data: D.cmd_mois, borderColor: PAL[0], backgroundColor: PAL[0], tension: .35, borderWidth: 2, pointRadius: 4},
@@ -267,7 +266,7 @@ new Chart(document.getElementById('cCommandes'), {
 });
 
 // 6. Nouveaux clients
-new Chart(document.getElementById('cClients'), {
+document.getElementById('cClients') && new Chart(document.getElementById('cClients'), {
   type: 'bar',
   data: {labels: D.mois, datasets: [{label: 'Nouveaux clients', data: D.clients_mois, backgroundColor: '#38bdf8', borderRadius: 4}]},
   options: {plugins: {legend: {display: false}}, scales: {y: {beginAtZero: true, ticks: {precision: 0}, grid: {color: '#eef7fd'}}, x: noGrid}}
@@ -281,13 +280,12 @@ barresH('cTopClients', D.top_clients, '#38bdf8');
 donut('cCategories', D.categories, true);
 donut('cDepenses', D.depenses_cat, true);
 donut('cModes', D.modes, true);
-donut('cDevis', D.devis, false);
 donut('cTypes', D.types_clients, false);
 donut('cMachines', D.machines, false);
 
 // 15. Stock vs seuil (même unité par matière)
-if (D.stock.labels.length) {
-  new Chart(document.getElementById('cStock'), {
+if (D.stock && D.stock.labels.length) {
+  document.getElementById('cStock') && new Chart(document.getElementById('cStock'), {
     type: 'bar',
     data: {labels: D.stock.labels, datasets: [
       {label: 'Stock actuel', data: D.stock.quantite, borderRadius: 4,

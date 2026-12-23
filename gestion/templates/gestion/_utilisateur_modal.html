@@ -1,0 +1,14 @@
+<form method="post" action="{{ action }}" novalidate data-ajax-form data-taille="modal-lg" autocomplete="off">{% csrf_token %}
+  <div class="modal-header">
+    <h5 class="modal-title"><i class="bi bi-person-gear me-2"></i>{% if objet %}Modifier le compte — {{ objet.get_full_name|default:objet.email }}{% else %}Créer un compte utilisateur{% endif %}</h5>
+    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+  </div>
+  <div class="modal-body">
+    {% if form.errors %}<div class="alert alert-danger py-2 small"><i class="bi bi-exclamation-circle me-1"></i> Merci de corriger les champs indiqués en rouge.</div>{% endif %}
+    {% include 'gestion/_utilisateur_champs.html' %}
+  </div>
+  <div class="modal-footer">
+    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Annuler</button>
+    <button type="submit" class="btn btn-sky px-4"><i class="bi bi-check2 me-1"></i> {% if objet %}Enregistrer{% else %}Créer le compte{% endif %}</button>
+  </div>
+</form>

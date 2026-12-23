@@ -76,3 +76,18 @@ def url_param(context, **kwargs):
     for k, v in kwargs.items():
         params[k] = v
     return params.urlencode()
+
+
+@register.filter
+def split(texte):
+    return texte.split()
+
+
+@register.filter
+def champ(form, nom):
+    return form[nom]
+
+
+@register.filter
+def get(dico, cle):
+    return dico.get(cle) if hasattr(dico, 'get') else None
