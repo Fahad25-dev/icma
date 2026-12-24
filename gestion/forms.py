@@ -119,6 +119,7 @@ def _dec(label, mini, maxi, pas=0.5, aide=''):
 class FormatageForm(StyleMixin, forms.Form):
     """Toutes les options de mise en forme d'un mémoire / rapport."""
     GROUPES = [
+        ('Guide thèse / mémoire', 'bi-mortarboard', ['sections_memoire', 'intercalaires', 'listes_auto', 'numeroter_legendes']),
         ('Mise en page', 'bi-file-earmark', ['format_papier', 'orientation', 'marge_haut', 'marge_bas', 'marge_gauche', 'marge_droite']),
         ('Corps du texte', 'bi-fonts', ['police', 'taille', 'interligne', 'alignement', 'retrait', 'espace_avant', 'espace_apres', 'couleur_texte']),
         ('Titres', 'bi-type-h1', ['detecter_titres', 'titre_police', 'h1_taille', 'h2_taille', 'h3_taille', 'titre_couleur', 'h1_alignement',
@@ -126,7 +127,8 @@ class FormatageForm(StyleMixin, forms.Form):
                                   'h2_italique', 'h3_italique', 'titres_souligne', 'saut_page_h1', 'numeroter_titres']),
         ('Table des matières', 'bi-list-ol', ['table_matieres', 'toc_titre', 'toc_niveaux', 'toc_position', 'toc_numeros']),
         ('Structure du mémoire', 'bi-journal-bookmark', ['page_garde', 'legendes', 'images_centrees', 'tableaux_taille']),
-        ('Pagination, en-tête et pied de page', 'bi-123', ['pagination', 'format_pagination', 'entete', 'pied']),
+        ('Pagination, en-tête et pied de page', 'bi-123', ['pagination', 'format_pagination', 'entete', 'pied_candidat', 'pied_discipline',
+                                                             'pied_promotion', 'pied_faculte', 'pied_universite', 'pied_annee', 'pied']),
         ('Nettoyage', 'bi-stars', ['nettoyer_lignes_vides', 'nettoyer_espaces']),
     ]
 
@@ -180,8 +182,22 @@ class FormatageForm(StyleMixin, forms.Form):
                                                                      ('haut_droite', 'En haut, à droite'), ('aucune', 'Aucun')])
     format_pagination = forms.ChoiceField(label='Format du numéro', choices=[('X', '1'), ('Page X', 'Page 1'), ('X / Y', '1 / 50'),
                                                                              ('Page X sur Y', 'Page 1 sur 50'), ('- X -', '- 1 -')])
-    entete = forms.CharField(label='Texte de l\'en-tête', required=False, max_length=200)
-    pied = forms.CharField(label='Texte du pied de page', required=False, max_length=200)
+    entete = forms.CharField(label='En-tête (thème de la thèse ou du mémoire)', required=False, max_length=300)
+    pied_candidat = forms.CharField(label='Nom du candidat(e)', required=False, max_length=120)
+    pied_discipline = forms.CharField(label='Discipline', required=False, max_length=120)
+    pied_promotion = forms.CharField(label='Promotion', required=False, max_length=60)
+    pied_faculte = forms.CharField(label='Faculté', required=False, max_length=120)
+    pied_universite = forms.CharField(label='Université', required=False, max_length=120)
+    pied_annee = forms.CharField(label='Année', required=False, max_length=20)
+    pied = forms.CharField(label='Autre texte du pied de page', required=False, max_length=200)
+
+    sections_memoire = forms.BooleanField(label='Numéroter en 3 sections : garde et sommaire sans numéro, listes en chiffres romains, '
+                                                'puis chiffres arabes à partir de l\'introduction', required=False)
+    intercalaires = forms.BooleanField(label='Ajouter une page intercalaire avant l\'introduction, chaque chapitre, la conclusion, '
+                                             'les recommandations, les références et les annexes', required=False)
+    listes_auto = forms.BooleanField(label='Générer la liste des figures et la liste des tableaux si elles manquent '
+                                           '(numérote aussi les légendes)', required=False)
+    numeroter_legendes = forms.BooleanField(label='Numéroter les légendes : tableaux en chiffres romains, figures en chiffres arabes', required=False)
 
     nettoyer_lignes_vides = forms.BooleanField(label='Supprimer les lignes vides en double', required=False)
     nettoyer_espaces = forms.BooleanField(label='Supprimer les espaces en double', required=False)

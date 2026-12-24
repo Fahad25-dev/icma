@@ -101,7 +101,7 @@
                   {% if field.field.widget.input_type == 'checkbox' %}
                     <div class="col-12"><div class="form-check">{{ field }} <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label></div></div>
                   {% else %}
-                    <div class="{% if field.name in 'entete pied police titre_police detecter_titres format_pagination pagination toc_titre toc_niveaux toc_position' %}col-12{% else %}col-6{% endif %}">
+                    <div class="{% if field.name in 'entete pied pied_candidat police titre_police detecter_titres format_pagination pagination toc_titre toc_niveaux toc_position' %}col-12{% else %}col-6{% endif %}">
                       <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
                       {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
                     </div>
@@ -183,7 +183,11 @@ function remplir(params) {
   }
   modifie = true;
 }
-document.getElementById('preset').addEventListener('change', e => { if (PRESETS[e.target.value]) remplir(PRESETS[e.target.value]); });
+document.getElementById('preset').addEventListener('change', e => { 
+  const p = PRESETS[e.target.value];
+  // Un modèle n'efface pas les textes déjà saisis (thème, candidat, faculté...)
+  if (p) remplir(Object.fromEntries(Object.entries(p).filter(([, v]) => v !== '')));
+});
 document.getElementById('btn-defaut').addEventListener('click', () => { remplir(PRESETS.memoire_classique); document.getElementById('preset').value = ''; });
 form.addEventListener('input', () => { modifie = true; });
 form.addEventListener('change', () => { modifie = true; });
@@ -212,7 +216,8 @@ form.addEventListener('submit', async e => {
     document.getElementById('btn-valider').disabled = false;
     info.innerHTML = '<i class="bi bi-check-circle"></i> Mise en forme appliquée. Vérifiez l\'aperçu, modifiez si besoin, puis validez.'
       + (form.elements.table_matieres.checked && data.toc_existante ? '<br><i class="bi bi-info-circle"></i> Le document contient déjà une table des matières : elle est conservée (Word la mettra à jour).' : '')
-      + (form.elements.page_garde.checked && !data.page_garde ? '<br><i class="bi bi-info-circle"></i> Aucune page de garde détectée (pas de saut de page sur la 1re page).' : '');
+      + (form.elements.page_garde.checked && !data.page_garde ? '<br><i class="bi bi-info-circle"></i> Aucune page de garde détectée (pas de saut de page sur la 1re page).' : '')
+      + (form.elements.sections_memoire.checked && !data.introduction ? '<br><i class="bi bi-info-circle"></i> Aucun titre « Introduction » détecté : la numérotation arabe commence au premier titre du corps, à vérifier.' : '');
     info.classList.remove('d-none');
     chargerApercu();
   } catch (ex) {

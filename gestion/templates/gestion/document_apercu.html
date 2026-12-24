@@ -29,22 +29,22 @@
   <div class="erreur"><strong>Impossible d'afficher ce document.</strong><br>{{ erreur }}</div>
 {% else %}
   <div class="bandeau">{{ libelle }} — <span id="nb-pages"></span> <span>· aperçu fidèle aux réglages ; la coupure exacte des pages est recalculée par Word</span></div>
-  <div id="source" hidden>{% for page in apercu.pages %}<div class="bloc-page">{{ page|safe }}</div>{% endfor %}</div>
+  <div id="source" hidden>{% for page in apercu.pages %}<div class="bloc-page" data-section="{{ page.section }}">{{ page.html|safe }}</div>{% endfor %}</div>
   <div id="pages"></div>
   {{ simulation|json_script:"simulation" }}
   <script>
   (function () {
     const SIM = JSON.parse(document.getElementById('simulation').textContent);
     const conteneur = document.getElementById('pages');
-    function nouvellePage() {
-      const page = document.createElement('div'); page.className = 'page';
+    function nouvellePage(section) {
+      const page = document.createElement('div'); page.className = 'page'; page.dataset.section = section;
       const c = document.createElement('div'); c.className = 'contenu';
       page.appendChild(c); conteneur.appendChild(page); return c;
     }
     // Pagination : chaque bloc source commence une page (saut de page explicite),
     // puis le contenu qui déborde passe sur les pages suivantes.
     document.querySelectorAll('#source .bloc-page').forEach(bloc => {
-      let c = nouvellePage();
+      let c = nouvellePage(bloc.dataset.section);
       const enfants = [...bloc.childNodes];
       enfants.forEach(n => c.appendChild(n));
       let garde = 0;
@@ -53,18 +53,29 @@
         const items = [...c.children];
         let i = items.findIndex(el => el.getBoundingClientRect().bottom > limite + 0.5);
         if (i <= 0) i = 1;
-        const suivant = nouvellePage();
+        const suivant = nouvellePage(bloc.dataset.section);
         items.slice(i).forEach(el => suivant.appendChild(el));
         c = suivant;
       }
     });
     const pages = [...document.querySelectorAll('.page')];
     const total = pages.length;
+    // Numéro affiché sur chaque page : continu, ou par section (sans numéro / romain / arabe)
+    const romain = n => [[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]
+      .reduce((s, [v, c]) => { while (n >= v) { s += c; n -= v; } return s; }, '');
+    let compteur = 0, sectionPrec = null;
+    const numeros = pages.map((page, i) => {
+      const sec = SIM && SIM.sections && SIM.sections[+page.dataset.section];
+      if (!sec) return i + 1;
+      compteur = page.dataset.section !== sectionPrec && sec.debut !== null ? sec.debut : compteur + 1;
+      sectionPrec = page.dataset.section;
+      return sec.format === null ? '' : sec.format === 'upperRoman' ? romain(compteur) : compteur;
+    });
     // Numéros de page de la table des matières, d'après la pagination de l'aperçu
     document.querySelectorAll('.toc [data-cible]').forEach(e => {
       const cible = document.getElementById(e.dataset.cible);
       const page = cible && cible.closest('.page');
-      if (page) e.querySelector('.pg').textContent = pages.indexOf(page) + 1;
+      if (page) e.querySelector('.pg').textContent = numeros[pages.indexOf(page)];
     });
     document.getElementById('nb-pages').textContent = total + ' page' + (total > 1 ? 's' : '');
     if (!SIM) return;
@@ -72,17 +83,17 @@
                  'Page X sur Y': n => `Page ${n} sur ${total}`, '- X -': n => `- ${n} -`}[SIM.format_pagination] || (n => `${n}`);
     pages.forEach((page, i) => {
       if (i === 0 && SIM.page_garde) return;
-      const n = i + 1;
+      const n = numeros[i], num = n === '' ? '' : fmt(n);
       if (SIM.entete || SIM.pagination === 'haut_droite') {
         const h = document.createElement('div'); h.className = 'hdr';
         h.innerHTML = (SIM.entete ? `<div style="text-align:center">${SIM.entete.replace(/</g, '&lt;')}</div>` : '')
-          + (SIM.pagination === 'haut_droite' ? `<div class="num" style="text-align:right">${fmt(n)}</div>` : '');
+          + (SIM.pagination === 'haut_droite' ? `<div class="num" style="text-align:right">${num}</div>` : '');
         page.appendChild(h);
       }
       if (SIM.pied || SIM.pagination.startsWith('bas')) {
         const f = document.createElement('div'); f.className = 'ftr';
         f.innerHTML = (SIM.pied ? `<div style="text-align:center">${SIM.pied.replace(/</g, '&lt;')}</div>` : '')
-          + (SIM.pagination.startsWith('bas') ? `<div class="num" style="text-align:${SIM.pagination === 'bas_droite' ? 'right' : 'center'}">${fmt(n)}</div>` : '');
+          + (SIM.pagination.startsWith('bas') ? `<div class="num" style="text-align:${SIM.pagination === 'bas_droite' ? 'right' : 'center'}">${num}</div>` : '');
         page.appendChild(f);
       }
     });

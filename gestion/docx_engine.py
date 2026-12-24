@@ -4,9 +4,11 @@
   et enregistre le résultat (le document d'origine n'est jamais modifié).
 - rendre_apercu(chemin, params, dossier_images, url_images) : produit un aperçu HTML page par page.
 """
+import copy
 import html
 import os
 import re
+import unicodedata
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
@@ -45,19 +47,33 @@ DEFAUTS = {
     'page_garde': True, 'legendes': True, 'images_centrees': True, 'tableaux_taille': 10,
     # Pagination, en-tête, pied de page
     'pagination': 'bas_centre', 'format_pagination': 'X', 'entete': '', 'pied': '',
+    'pied_candidat': '', 'pied_discipline': '', 'pied_promotion': '', 'pied_faculte': '', 'pied_universite': '', 'pied_annee': '',
+    # Guide de mise en forme (thèses et mémoires)
+    'sections_memoire': False, 'intercalaires': False, 'listes_auto': False, 'numeroter_legendes': False,
     # Nettoyage
     'nettoyer_lignes_vides': True, 'nettoyer_espaces': True,
 }
 
+CHAMPS_PIED = ('pied_candidat', 'pied_discipline', 'pied_promotion', 'pied_faculte', 'pied_universite', 'pied_annee')
+
 MOTS_H1 = ('introduction', 'conclusion', 'bibliographie', 'webographie', 'remerciement', 'dédicace', 'dedicace',
            'résumé', 'resume', 'abstract', 'annexe', 'liste des', 'glossaire', 'avant-propos',
-           'références', 'references', 'sigles et abréviations', 'partie')
+           'références', 'references', 'sigles et abréviations', 'partie', 'recommandation', 'abréviation', 'abreviation')
 TITRES_TOC = ('table des matières', 'table des matieres', 'sommaire')
 NON_NUMEROTES = ('introduction', 'conclusion', 'bibliographie', 'webographie', 'remerciement', 'dédicace', 'dedicace',
                  'résumé', 'resume', 'abstract', 'sommaire', 'annexe', 'liste des', 'glossaire', 'avant-propos',
-                 'table des matières', 'références', 'references', 'sigles')
+                 'table des matières', 'références', 'references', 'sigles', 'recommandation', 'abréviation', 'abreviation')
 RE_NUMERO = re.compile(r'^\s*((chapitre|partie)\s+[\wIVX]+\s*[:.\-–]?\s*|[IVXLC]+\s*[.\-–)]\s+|(\d+\.)*\d+\.?\)?\s+|[A-H][.)]\s+)', re.I)
 RE_LEGENDE = re.compile(r'^\s*(figure|fig\.|tableau|graphique|image|photo|source|carte|schéma)\s*[\dIVX:n°]', re.I)
+
+RE_LIGNE_TOC = re.compile(r'(\t|\.{3,}|…)\s*[\dIVXLC]+\s*$', re.I)
+RE_LEGENDE_NUM = re.compile(r'^\s*(figure|fig\.?|tableau)\s*(?:n\s*[°o]\s*)?((?:\d+(?:[.\-]\d+)*|[IVXLC]+)\b)?', re.I)
+RE_RENVOI = re.compile(r'(\b(tableau|figure|fig\.)(\s+(?:n°\s*)?))(\d+(?:[.\-]\d+)*|[IVXLC]+)\b', re.I)
+# Ces deux motifs s'appliquent à un texte sans accents, en minuscules
+RE_LIMINAIRE = re.compile(r'^(liste des|sigles|abreviation|sommaire|table des|remerciement|dedicace|resume|abstract|avant-propos|glossaire|serment)')
+RE_LISTES = re.compile(r'^(liste des|sigles|abreviation)')
+RE_INTERCALAIRE = re.compile(r'^(introduction|chapitre|partie|generalites|materiels? et methodes?|resultats?|discussion|conclusion|'
+                             r'recommandation|reference|bibliographie|annexe)')
 
 
 def normaliser(params):
@@ -87,9 +103,15 @@ def _a_saut_page(p):
     return bool(p._p.xpath('.//w:br[@w:type="page"]')) or bool(p._p.xpath('./w:pPr/w:sectPr'))
 
 
+def _instr_toc(elm):
+    """Champ « table des matières » (les listes de figures/tableaux, TOC \\c, ne comptent pas)."""
+    instrs = [''.join(t.text or '' for t in elm.xpath('.//w:instrText'))]
+    instrs += [f.get(qn('w:instr')) or '' for f in elm.xpath('.//w:fldSimple')]
+    return any('TOC' in i and '\\c' not in i for i in instrs)
+
+
 def _a_champ_toc(p):
-    return any('TOC' in (t.text or '') for t in p._p.xpath('.//w:instrText')) or \
-        any('TOC' in (f.get(qn('w:instr')) or '') for f in p._p.xpath('.//w:fldSimple'))
+    return _instr_toc(p._p)
 
 
 def _est_vide(p):
@@ -157,6 +179,8 @@ def _style_titre(doc, n):
 def _detecter_niveau(p):
     t = p.text.strip()
     if not t or len(t) > 110 or _a_image(p) or t.lower() in TITRES_TOC:
+        return 0
+    if RE_LIGNE_TOC.search(t) or RE_LEGENDE.match(t):
         return 0
     bas = t.lower()
     runs = [r for r in _runs(p) if r.text.strip()]
@@ -239,12 +263,12 @@ def _ecrire_numero(par, fmt, police):
         run.font.size = Pt(10)
 
 
-def _run_champ(typ, texte=None):
+def _run_champ(typ, texte=None, sale=True):
     run = OxmlElement('w:r')
     if typ in ('begin', 'separate', 'end'):
         fc = OxmlElement('w:fldChar')
         fc.set(qn('w:fldCharType'), typ)
-        if typ == 'begin':
+        if typ == 'begin' and sale:
             fc.set(qn('w:dirty'), 'true')
         run.append(fc)
     else:
@@ -260,8 +284,6 @@ def _inserer_toc(doc, body, blocs, fin_garde, p):
     niveaux = int(p['toc_niveaux'])
     entrees = [(_niveau_style(x), x.text.strip()) for x in doc.paragraphs
                if 1 <= _niveau_style(x) <= niveaux and x.text.strip() and x.text.strip().lower() not in TITRES_TOC]
-    largeur_texte = (FORMATS[p['format_papier']][1 if p['orientation'] == 'paysage' else 0]
-                     - p['marge_gauche'] - p['marge_droite'])
 
     nouveaux = []
     if p['toc_position'] == 'fin':
@@ -286,7 +308,7 @@ def _inserer_toc(doc, body, blocs, fin_garde, p):
         pf.space_after = Pt(2)
         pf.line_spacing = 1.15
         if p['toc_numeros']:
-            pf.tab_stops.add_tab_stop(Cm(max(largeur_texte, 5)), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+            pf.tab_stops.add_tab_stop(Cm(_largeur_texte(p)), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
         if i == 0:
             par._p.append(_run_champ('begin'))
             par._p.append(_run_champ('instr', instr))
@@ -314,6 +336,12 @@ def _inserer_toc(doc, body, blocs, fin_garde, p):
     else:
         if p['toc_position'] == 'apres_garde' and fin_garde >= 0:
             ancre = blocs[fin_garde]._element
+            if not (isinstance(blocs[fin_garde], Paragraph) and _a_saut_page(blocs[fin_garde])):
+                # La page suivante était amenée par un « saut de page avant » : c'est la table qui le porte désormais
+                titre.paragraph_format.page_break_before = True
+                suivant = ancre.getnext()
+                if suivant is not None and suivant.tag == qn('w:p'):
+                    Paragraph(suivant, doc._body).paragraph_format.page_break_before = False
             for n in nouveaux:
                 ancre.addnext(n._p)
                 ancre = n._p
@@ -322,6 +350,376 @@ def _inserer_toc(doc, body, blocs, fin_garde, p):
             for n in nouveaux:
                 premier.addprevious(n._p)
 
+    _maj_champs_ouverture(doc)
+
+
+def _formater_titre(b, niveau, p):
+    pf = b.paragraph_format
+    pf.first_line_indent = None
+    pf.left_indent = None
+    pf.line_spacing = 1.15
+    pf.space_before = Pt(p['titre_espace_avant'] if niveau == 1 else max(p['titre_espace_avant'] - 6, 0))
+    pf.space_after = Pt(p['titre_espace_apres'] if niveau == 1 else max(p['titre_espace_apres'] - 4, 0))
+    pf.keep_with_next = True
+    pf.alignment = ALIGN[p['h1_alignement']] if niveau == 1 else ALIGN[p['h2_alignement']]
+    for r in _runs(b):
+        _police_run(r, p['titre_police'])
+        r.font.size = Pt(p[f'h{niveau}_taille'])
+        r.font.bold = p['titres_gras']
+        r.font.color.rgb = _rgb(p['titre_couleur'])
+        r.font.underline = p['titres_souligne']
+        r.font.all_caps = bool(niveau == 1 and p['h1_majuscules'])
+        r.font.italic = (niveau == 2 and p['h2_italique']) or (niveau == 3 and p['h3_italique'])
+
+
+def texte_pied(params):
+    """Pied de page : « Candidat / Discipline / Promotion / Faculté / Université / Année », puis le texte libre."""
+    champs = [str(params.get(c) or '').strip() for c in CHAMPS_PIED]
+    return ' — '.join(t for t in (' / '.join(c for c in champs if c), str(params.get('pied') or '').strip()) if t)
+
+
+def _ecrire_entete_pied(section, p, numeroter=True):
+    num_haut = numeroter and p['pagination'] == 'haut_droite'
+    num_bas = numeroter and p['pagination'] in ('bas_centre', 'bas_droite')
+    pied = texte_pied(p)
+    if p['entete'] or num_haut:
+        section.header.is_linked_to_previous = False
+        par = _vider(section.header)
+        par.alignment = WD_ALIGN_PARAGRAPH.RIGHT if (num_haut and not p['entete']) else WD_ALIGN_PARAGRAPH.CENTER
+        if p['entete']:
+            r = par.add_run(p['entete'])
+            _police_run(r, p['police'])
+            r.font.size, r.font.italic = Pt(9), True
+        if num_haut:
+            if p['entete']:
+                par = section.header.add_paragraph()
+                par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            _ecrire_numero(par, p['format_pagination'], p['police'])
+    if pied or num_bas:
+        section.footer.is_linked_to_previous = False
+        par = _vider(section.footer)
+        par.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        if pied:
+            r = par.add_run(pied)
+            _police_run(r, p['police'])
+            r.font.size, r.font.italic = Pt(9), True
+            if num_bas:
+                par = section.footer.add_paragraph()
+        if num_bas:
+            par.alignment = WD_ALIGN_PARAGRAPH.RIGHT if p['pagination'] == 'bas_droite' else WD_ALIGN_PARAGRAPH.CENTER
+            _ecrire_numero(par, p['format_pagination'], p['police'])
+
+
+# --------------------------------------------------------------------------- guide de mise en forme (thèses et mémoires)
+def _sans_accents(t):
+    return ''.join(c for c in unicodedata.normalize('NFD', t.lower()) if not unicodedata.combining(c)).strip()
+
+
+def _romain(n):
+    out = ''
+    for v, s in ((1000, 'M'), (900, 'CM'), (500, 'D'), (400, 'CD'), (100, 'C'), (90, 'XC'), (50, 'L'), (40, 'XL'),
+                 (10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')):
+        out += s * (n // v)
+        n %= v
+    return out
+
+
+def _texte_complet(p):
+    """Texte du paragraphe, y compris le résultat des champs (que python-docx ignore pour w:fldSimple)."""
+    return ''.join(t.text or '' for t in p._p.xpath('.//w:t[not(ancestor::w:txbxContent)]'))
+
+
+def _est_ligne_de_table(p):
+    """Ligne d'une table des matières ou d'une liste de figures/tableaux déjà présente."""
+    nom = (p.style.name or '').lower() if p.style is not None else ''
+    return nom.startswith(('toc ', 'tm ', 'table of figures', 'table des illustrations')) or bool(RE_LIGNE_TOC.search(p.text))
+
+
+def _debut_corps(corps):
+    """Position de l'introduction ; à défaut, du premier titre qui n'est pas une page liminaire."""
+    titres = [(i, _sans_accents(b.text)) for i, b in enumerate(corps)
+              if isinstance(b, Paragraph) and _niveau_style(b) == 1 and b.text.strip()]
+    for i, t in titres:
+        if RE_NUMERO.sub('', t).startswith('introduction'):
+            return i, True
+    for i, t in titres:
+        if not RE_LIMINAIRE.match(t):
+            return i, False
+    return None, False
+
+
+def _type_legende(corps, i):
+    """Retourne (type, correspondance) si le bloc i est la légende d'une figure ou d'un tableau."""
+    b = corps[i]
+    if not isinstance(b, Paragraph) or _niveau_style(b) or _est_ligne_de_table(b):
+        return None
+    texte = _texte_complet(b)
+    m = RE_LEGENDE_NUM.match(texte)
+    if not m or len(texte) > 300:
+        return None
+    suite = texte[m.end():].lstrip()
+    if not m.group(2) and not suite.startswith(':'):
+        return None
+    if suite and suite[0] not in ':.-–—':
+        # Sans séparateur (« Figure 3 montre que… »), il faut un indice sûr : style Légende ou objet voisin
+        nom = (b.style.name or '').lower() if b.style is not None else ''
+        voisins = [corps[j] for j in (i - 1, i + 1) if 0 <= j < len(corps)]
+        if not nom.startswith(('caption', 'légende')) and \
+                not any(isinstance(v, Table) or _a_image(v) for v in voisins):
+            return None
+    return ('Tableau' if m.group(1).lower() == 'tableau' else 'Figure'), m
+
+
+def _retirer_champ_seq(p):
+    for f in p._p.xpath('.//w:fldSimple[contains(@w:instr, "SEQ")]'):
+        for enfant in list(f):
+            f.addprevious(enfant)
+        f.getparent().remove(f)
+    pile = []
+    for r in p._p.xpath('.//w:r'):
+        debut = r.xpath('./w:fldChar[@w:fldCharType="begin"]')
+        if debut:
+            pile.append({'runs': [], 'instr': ''})
+        if pile and r.xpath('./w:fldChar | ./w:instrText'):
+            pile[-1]['runs'].append(r)
+            pile[-1]['instr'] += ''.join(t.text or '' for t in r.xpath('./w:instrText'))
+        if pile and r.xpath('./w:fldChar[@w:fldCharType="end"]'):
+            champ = pile.pop()
+            if 'SEQ' in champ['instr']:
+                for x in champ['runs']:
+                    x.getparent().remove(x)
+
+
+def _numeroter_legendes(corps, debut):
+    """Tableaux en chiffres romains, figures en chiffres arabes, sous forme de champs Word SEQ.
+
+    Les renvois dans le texte (« voir tableau 3 ») suivent la nouvelle numérotation."""
+    entrees = {'Figure': [], 'Tableau': []}
+    renvois = {'Figure': {}, 'Tableau': {}}
+    legendes = set()
+    for i in range(debut, len(corps)):
+        trouve = _type_legende(corps, i)
+        if not trouve:
+            continue
+        typ, m = trouve
+        b = corps[i]
+        n = len(entrees[typ]) + 1
+        numero = _romain(n) if typ == 'Tableau' else str(n)
+        if m.group(2):
+            renvois[typ].setdefault(m.group(2).upper(), set()).add(numero)
+        _retirer_champ_seq(b)
+        reste = m.end()
+        textes = b._p.xpath('.//w:t[not(ancestor::w:txbxContent)]')
+        for t in textes:  # efface l'ancien « Tableau 3 »
+            coupe = min(reste, len(t.text or ''))
+            t.text = (t.text or '')[coupe:]
+            t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+            reste -= coupe
+        premier = textes[0].getparent()
+        while premier.getparent() is not b._p:
+            premier = premier.getparent()
+        rpr = textes[0].getparent().find(qn('w:rPr'))
+        nouveaux = [_run_texte(f'{typ} '), _run_champ('begin', sale=False),
+                    _run_champ('instr', f' SEQ {typ} \\* {"ROMAN" if typ == "Tableau" else "ARABIC"} '),
+                    _run_champ('separate'), _run_texte(numero), _run_champ('end')]
+        for r in nouveaux:
+            if rpr is not None:
+                r.insert(0, copy.deepcopy(rpr))
+            premier.addprevious(r)
+        entrees[typ].append(re.sub(r'\s+', ' ', _texte_complet(b)).strip())
+        legendes.add(id(b))
+
+    def remplacer(m):
+        typ = 'Tableau' if m.group(2).lower() == 'tableau' else 'Figure'
+        cibles = renvois[typ].get(m.group(4).upper(), ())
+        return m.group(1) + next(iter(cibles)) if len(cibles) == 1 else m.group(0)
+    for b in corps[debut:]:
+        if id(b) in legendes:
+            continue
+        for t in b._element.xpath('.//w:t'):
+            if t.text:
+                t.text = RE_RENVOI.sub(remplacer, t.text)
+    return entrees
+
+
+def _run_texte(texte):
+    r = OxmlElement('w:r')
+    t = OxmlElement('w:t')
+    t.set('{http://www.w3.org/XML/1998/namespace}space', 'preserve')
+    t.text = texte
+    r.append(t)
+    return r
+
+
+def _largeur_texte(p):
+    return max(FORMATS[p['format_papier']][1 if p['orientation'] == 'paysage' else 0] - p['marge_gauche'] - p['marge_droite'], 5)
+
+
+def _inserer_listes(doc, corps, debut, entrees, p):
+    """Ajoute, avant l'introduction, la liste des figures puis celle des tableaux si elles manquent."""
+    presentes = [_sans_accents(b.text) for b in corps if isinstance(b, Paragraph) and _niveau_style(b) == 1]
+    ancre, crees = corps[debut]._element, []
+    for typ, titre in (('Figure', 'Liste des figures'), ('Tableau', 'Liste des tableaux')):
+        mot = typ.lower()
+        if not entrees[typ] or any(t.startswith('liste des') and mot in t for t in presentes):
+            continue
+        par = Paragraph(OxmlElement('w:p'), doc._body)
+        ancre.addprevious(par._p)
+        par.style = _style_titre(doc, 1)
+        par.add_run(titre)
+        _formater_titre(par, 1, p)
+        par.paragraph_format.page_break_before = True
+        crees.append(par)
+        for i, texte in enumerate(entrees[typ]):
+            ligne = Paragraph(OxmlElement('w:p'), doc._body)
+            ancre.addprevious(ligne._p)
+            pf = ligne.paragraph_format
+            pf.first_line_indent, pf.space_after, pf.line_spacing = Cm(0), Pt(4), 1.15
+            pf.tab_stops.add_tab_stop(Cm(_largeur_texte(p)), WD_TAB_ALIGNMENT.RIGHT, WD_TAB_LEADER.DOTS)
+            if i == 0:
+                for r in (_run_champ('begin'), _run_champ('instr', f' TOC \\h \\z \\c "{typ}" '), _run_champ('separate')):
+                    ligne._p.append(r)
+            run = ligne.add_run(texte + '\t')
+            _police_run(run, p['police'])
+            run.font.size = Pt(p['taille'])
+            if i == len(entrees[typ]) - 1:
+                ligne._p.append(_run_champ('end'))
+    if crees:
+        _maj_champs_ouverture(doc)
+    return crees
+
+
+def _inserer_intercalaires(doc, corps, debut, p):
+    """Page de séparation portant le seul titre, avant chaque grande partie. Retourne le premier élément du corps."""
+    hauteur = FORMATS[p['format_papier']][0 if p['orientation'] == 'paysage' else 1]
+    premier = corps[debut]
+    for i in range(debut, len(corps)):
+        b = corps[i]
+        if not isinstance(b, Paragraph) or _niveau_style(b) != 1:
+            continue
+        texte = b.text.strip()
+        nu = _sans_accents(texte)
+        if not (RE_INTERCALAIRE.match(nu) or RE_INTERCALAIRE.match(RE_NUMERO.sub('', nu))):
+            continue
+        par = Paragraph(OxmlElement('w:p'), doc._body)
+        b._p.addprevious(par._p)
+        pf = par.paragraph_format
+        pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        pf.first_line_indent, pf.space_after, pf.line_spacing = Cm(0), Pt(0), 1.15
+        pf.space_before = Cm(max((hauteur - p['marge_haut'] - p['marge_bas']) / 2 - 1.5, 0))
+        prec = next((x for x in reversed(corps[:i]) if not (isinstance(x, Paragraph) and _est_vide(x))), None)
+        pf.page_break_before = not (prec is None or (isinstance(prec, Paragraph) and _a_saut_page(prec)))
+        r = par.add_run(texte)
+        _police_run(r, p['titre_police'])
+        r.font.size, r.font.bold, r.font.all_caps = Pt(p['h1_taille'] + 8), True, bool(p['h1_majuscules'])
+        r.font.color.rgb = _rgb(p['titre_couleur'])
+        b.paragraph_format.page_break_before = True
+        if i == debut:
+            premier = par
+    return premier
+
+
+def _couper_section(doc, bloc):
+    """Fait commencer une nouvelle section (page suivante) au paragraphe ou tableau donné."""
+    elm = bloc._element
+    if isinstance(bloc, Paragraph):
+        bloc.paragraph_format.page_break_before = False
+    prec = elm.getprevious()
+    while prec is not None and prec.tag == qn('w:p') and _est_vide(Paragraph(prec, doc._body)):
+        vide, prec = prec, prec.getprevious()
+        vide.getparent().remove(vide)
+    if prec is None:
+        return
+    gouverne = elm.xpath('./following::w:sectPr[parent::w:body or parent::w:pPr/parent::w:p/parent::w:body]')[0]
+    if elm.xpath('./w:pPr/w:sectPr'):
+        gouverne = elm.xpath('./w:pPr/w:sectPr')[0]
+    if prec.tag != qn('w:p'):
+        nouveau = OxmlElement('w:p')
+        prec.addnext(nouveau)
+        prec = nouveau
+    if not prec.xpath('./w:pPr/w:sectPr'):
+        # Un saut de page final ferait double emploi avec le changement de section
+        sauts = prec.xpath('.//w:br[@w:type="page"]')
+        if sauts and _rien_apres(prec, sauts[-1]):
+            sauts[-1].getparent().remove(sauts[-1])
+        prec.get_or_add_pPr().append(copy.deepcopy(gouverne))
+    _enfant_sect(gouverne, 'w:type', {'w:val': 'nextPage'})
+
+
+def _rien_apres(p, saut):
+    vu = False
+    for e in p.iter():
+        if e is saut:
+            vu = True
+        elif vu and e.tag in (qn('w:t'), qn('w:drawing'), qn('w:pict')) and (e.tag != qn('w:t') or (e.text or '').strip()):
+            return False
+    return True
+
+
+ORDRE_SECT = ['w:type', 'w:pgSz', 'w:pgMar', 'w:paperSrc', 'w:pgBorders', 'w:lnNumType', 'w:pgNumType', 'w:cols', 'w:formProt',
+              'w:vAlign', 'w:noEndnote', 'w:titlePg', 'w:textDirection', 'w:bidi', 'w:rtlGutter', 'w:docGrid', 'w:printerSettings',
+              'w:sectPrChange']
+
+
+def _enfant_sect(sect, nom, attributs):
+    """Remplace un réglage de section en respectant l'ordre imposé par le format Word (attributs=None : suppression)."""
+    for e in sect.findall(qn(nom)):
+        sect.remove(e)
+    if attributs is None:
+        return
+    e = OxmlElement(nom)
+    for k, v in attributs.items():
+        e.set(qn(k), v)
+    suivants = {qn(x) for x in ORDRE_SECT[ORDRE_SECT.index(nom) + 1:]}
+    for enfant in sect:
+        if enfant.tag in suivants:
+            enfant.addprevious(e)
+            return
+    sect.append(e)
+
+
+def _paginer_en_sections(doc, liminaire, debut, p, garde):
+    """Section 1 sans numéro, section 2 en chiffres romains, section 3 en chiffres arabes à partir de 1."""
+    for bloc in (liminaire, debut):
+        if bloc is not None:
+            _couper_section(doc, bloc)
+    # Zone (1, 2 ou 3) de chaque section
+    zones, zone = [], 1
+    for e in doc.element.body:
+        if liminaire is not None and e is liminaire._element:
+            zone = 2
+        if e is debut._element:
+            zone = 3
+        if e.tag == qn('w:sectPr') or (e.tag == qn('w:p') and e.xpath('./w:pPr/w:sectPr')):
+            zones.append(zone)
+    refaire = []
+    if p['entete'] or p['pagination'] == 'haut_droite':
+        refaire.append('w:headerReference')
+    if texte_pied(p) or p['pagination'].startswith('bas') or p['pagination'] == 'aucune':
+        refaire.append('w:footerReference')
+    if refaire:
+        doc.settings.odd_and_even_pages_header_footer = False
+    for i, section in enumerate(doc.sections):
+        sect, zone = section._sectPr, zones[i]
+        premiere = i == 0 or zones[i - 1] != zone
+        for nom in refaire:
+            for ref in sect.findall(qn(nom)):
+                sect.remove(ref)
+        section.different_first_page_header_footer = bool(i == 0 and garde)
+        if zone == 1:
+            _enfant_sect(sect, 'w:pgNumType', None)
+        else:
+            attrs = {'w:fmt': 'upperRoman' if zone == 2 else 'decimal'}
+            if premiere:
+                attrs['w:start'] = '1'
+            _enfant_sect(sect, 'w:pgNumType', attrs)
+        if premiere:  # les sections suivantes de la même zone héritent de celle-ci
+            _ecrire_entete_pied(section, p, numeroter=zone != 1)
+            if 'w:footerReference' in refaire and not texte_pied(p):
+                section.footer.is_linked_to_previous = False
+
+
+def _maj_champs_ouverture(doc):
     settings = doc.settings.element
     if settings.find(qn('w:updateFields')) is None:
         uf = OxmlElement('w:updateFields')
@@ -379,6 +777,10 @@ def appliquer(source, destination, params):
     # 4. Paragraphes du corps
     compteurs = [0, 0, 0]
     corps = [b for i, b in enumerate(blocs) if i not in garde]
+    # Avec des « Chapitre … », les titres numérotés I., 1., 1.1 sont des subdivisions du chapitre
+    guide = p['sections_memoire'] or p['intercalaires']
+    decaler = guide and any(isinstance(b, Paragraph) and re.match(r'^\s*chapitre\b', b.text, re.I) and not _est_ligne_de_table(b)
+                            for b in corps)
     for idx, b in enumerate(corps):
         if isinstance(b, Table):
             for cell_p in (cp for row in b.rows for cell in row.cells for cp in cell.paragraphs):
@@ -390,7 +792,7 @@ def appliquer(source, destination, params):
                     _police_run(r, p['police'])
                     r.font.size = Pt(p['tableaux_taille'])
             continue
-        if _a_champ_toc(b):
+        if _a_champ_toc(b) or _est_ligne_de_table(b):
             continue
         if p['nettoyer_espaces']:
             for r in _runs(b):
@@ -400,6 +802,8 @@ def appliquer(source, destination, params):
         niveau = _niveau_style(b)
         if niveau == 0 and p['detecter_titres']:
             niveau = _detecter_niveau(b)
+            if niveau and decaler and re.match(r'^\s*([IVX]+\s*[.\-–)]|\d+[.)]|\d+\.\d|[A-H][.)])', b.text):
+                niveau = min(niveau + 1, 3)
             if niveau:
                 b.style = _style_titre(doc, niveau)
         pf = b.paragraph_format
@@ -414,24 +818,10 @@ def appliquer(source, destination, params):
                 if not re.match(r'^(chapitre|partie)\b', texte, re.I):  # « Chapitre 1 : ... » est conservé tel quel
                     reste = RE_NUMERO.sub('', texte, count=1) or texte
                     _remplacer_texte(b, f'{nums}. {reste}' if niveau == 1 else f'{nums} {reste}')
-            pf.first_line_indent = None
-            pf.left_indent = None
-            pf.line_spacing = 1.15
-            pf.space_before = Pt(p['titre_espace_avant'] if niveau == 1 else max(p['titre_espace_avant'] - 6, 0))
-            pf.space_after = Pt(p['titre_espace_apres'] if niveau == 1 else max(p['titre_espace_apres'] - 4, 0))
-            pf.keep_with_next = True
-            pf.alignment = ALIGN[p['h1_alignement']] if niveau == 1 else ALIGN[p['h2_alignement']]
+            _formater_titre(b, niveau, p)
             if niveau == 1 and p['saut_page_h1']:
                 prec = next((x for x in reversed(corps[:idx]) if not (isinstance(x, Paragraph) and _est_vide(x))), None)
                 pf.page_break_before = not (prec is None or (isinstance(prec, Paragraph) and _a_saut_page(prec)))
-            for r in _runs(b):
-                _police_run(r, p['titre_police'])
-                r.font.size = Pt(tailles[niveau])
-                r.font.bold = p['titres_gras']
-                r.font.color.rgb = _rgb(p['titre_couleur'])
-                r.font.underline = p['titres_souligne']
-                r.font.all_caps = bool(niveau == 1 and p['h1_majuscules'])
-                r.font.italic = (niveau == 2 and p['h2_italique']) or (niveau == 3 and p['h3_italique'])
             continue
         if niveau == 4:
             continue
@@ -442,7 +832,7 @@ def appliquer(source, destination, params):
                 pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 pf.first_line_indent = None
             continue
-        if p['legendes'] and RE_LEGENDE.match(b.text):
+        if p['legendes'] and RE_LEGENDE.match(_texte_complet(b)):
             pf.alignment = WD_ALIGN_PARAGRAPH.CENTER
             pf.first_line_indent = None
             pf.space_before = Pt(3)
@@ -464,12 +854,37 @@ def appliquer(source, destination, params):
             r.font.size = Pt(p['taille'])
             r.font.color.rgb = _rgb(p['couleur_texte'])
 
+    # 4 bis. Guide thèses/mémoires : légendes numérotées, listes, intercalaires
+    debut, intro_trouvee = _debut_corps(corps)
+    if debut is None and p['sections_memoire']:
+        debut = next((i for i, b in enumerate(corps)
+                      if isinstance(b, Table) or not (_est_vide(b) or _a_champ_toc(b) or _est_ligne_de_table(b))), None)
+    premier, liminaire = (corps[debut] if debut is not None else None), None
+    if debut is not None:
+        liminaire = next((b for b in corps[:debut] if isinstance(b, Paragraph) and _niveau_style(b) == 1
+                          and RE_LISTES.match(_sans_accents(b.text))), None)
+        if p['numeroter_legendes'] or p['listes_auto']:
+            entrees = _numeroter_legendes(corps, debut)
+            if p['listes_auto']:
+                crees = _inserer_listes(doc, corps, debut, entrees, p)
+                liminaire = liminaire or (crees[0] if crees else None)
+                if crees and isinstance(premier, Paragraph):
+                    premier.paragraph_format.page_break_before = True
+        if p['intercalaires']:
+            premier = _inserer_intercalaires(doc, corps, debut, p)
+            if liminaire is not None and isinstance(premier, Paragraph):
+                premier.paragraph_format.page_break_before = True
+
     # 5. Table des matières (facultative, position au choix, pré-remplie avec les titres)
-    deja_toc = any(isinstance(b, Paragraph) and _a_champ_toc(b) for b in blocs)
+    deja_toc = _instr_toc(body)
     toc_ajoutee = False
     if p['table_matieres'] and not deja_toc:
         _inserer_toc(doc, body, blocs, fin_garde, p)
         toc_ajoutee = True
+
+    en_sections = p['sections_memoire'] and premier is not None
+    if en_sections:
+        _paginer_en_sections(doc, liminaire, premier, p, garde=p['page_garde'] and fin_garde >= 0)
 
     # 6. Mise en page, en-tête, pied de page, pagination
     largeur, hauteur = FORMATS[p['format_papier']]
@@ -481,37 +896,10 @@ def appliquer(source, destination, params):
         section.top_margin, section.bottom_margin = Cm(p['marge_haut']), Cm(p['marge_bas'])
         section.left_margin, section.right_margin = Cm(p['marge_gauche']), Cm(p['marge_droite'])
         section.header_distance = section.footer_distance = Cm(1.25)
-        if i > 0:
+        if i > 0 or en_sections:
             continue
         section.different_first_page_header_footer = bool(p['page_garde'] and fin_garde >= 0)
-        num_haut = p['pagination'] == 'haut_droite'
-        num_bas = p['pagination'] in ('bas_centre', 'bas_droite')
-        if p['entete'] or num_haut:
-            section.header.is_linked_to_previous = False
-            par = _vider(section.header)
-            par.alignment = WD_ALIGN_PARAGRAPH.RIGHT if (num_haut and not p['entete']) else WD_ALIGN_PARAGRAPH.CENTER
-            if p['entete']:
-                r = par.add_run(p['entete'])
-                _police_run(r, p['police'])
-                r.font.size, r.font.italic = Pt(9), True
-            if num_haut:
-                if p['entete']:
-                    par = section.header.add_paragraph()
-                    par.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                _ecrire_numero(par, p['format_pagination'], p['police'])
-        if p['pied'] or num_bas:
-            section.footer.is_linked_to_previous = False
-            par = _vider(section.footer)
-            par.alignment = WD_ALIGN_PARAGRAPH.CENTER
-            if p['pied']:
-                r = par.add_run(p['pied'])
-                _police_run(r, p['police'])
-                r.font.size, r.font.italic = Pt(9), True
-                if num_bas:
-                    par = section.footer.add_paragraph()
-            if num_bas:
-                par.alignment = WD_ALIGN_PARAGRAPH.RIGHT if p['pagination'] == 'bas_droite' else WD_ALIGN_PARAGRAPH.CENTER
-                _ecrire_numero(par, p['format_pagination'], p['police'])
+        _ecrire_entete_pied(section, p)
         if p['pagination'] == 'aucune':
             for hf in (section.footer, section.header):
                 for fld in hf._element.xpath('.//w:fldSimple'):
@@ -520,7 +908,8 @@ def appliquer(source, destination, params):
 
     os.makedirs(os.path.dirname(destination), exist_ok=True)
     doc.save(destination)
-    return {'page_garde_detectee': fin_garde >= 0, 'toc_ajoutee': toc_ajoutee, 'toc_existante': deja_toc}
+    return {'page_garde_detectee': fin_garde >= 0, 'toc_ajoutee': toc_ajoutee, 'toc_existante': deja_toc,
+            'introduction_trouvee': intro_trouvee}
 
 
 # --------------------------------------------------------------------------- aperçu HTML
@@ -554,12 +943,16 @@ class _Rendu:
         self.dossier, self.url = dossier_images, url_images
         self.police_def, self.taille_def = _defauts_doc(doc)
         self.pages = [[]]
+        self.section = 0
+        self.section_page = [0]  # section Word de chaque page
         self.titres = []
         self.images = {}
 
     def nouvelle_page(self):
         if self.pages[-1]:
             self.pages.append([])
+            self.section_page.append(self.section)
+        self.section_page[-1] = self.section
 
     def image(self, part, rid):
         if rid in self.images:
@@ -682,7 +1075,7 @@ class _Rendu:
                 profondeur_toc += len(b._p.xpath('.//w:fldChar[@w:fldCharType="begin"]'))
                 profondeur_toc -= len(b._p.xpath('.//w:fldChar[@w:fldCharType="end"]'))
                 continue
-            if isinstance(b, Paragraph) and b._p.xpath('.//w:instrText[contains(., "TOC")]'):
+            if isinstance(b, Paragraph) and b._p.xpath('.//w:instrText') and _a_champ_toc(b):
                 profondeur_toc = (len(b._p.xpath('.//w:fldChar[@w:fldCharType="begin"]'))
                                   - len(b._p.xpath('.//w:fldChar[@w:fldCharType="end"]')))
                 self.pages[-1].append('\x00TOC\x00')
@@ -694,6 +1087,7 @@ class _Rendu:
                 self.nouvelle_page()
             self.ajouter(self.para_html(b))
             if b._p.xpath('./w:pPr/w:sectPr'):
+                self.section += 1
                 self.nouvelle_page()
         return self.pages
 
@@ -714,13 +1108,22 @@ def rendre_apercu(chemin, params, dossier_images, url_images):
 
     sec = doc.sections[0]
     return {
-        'pages': [''.join(pg) for pg in pages if pg],
+        'pages': [{'html': ''.join(pg), 'section': s} for pg, s in zip(pages, rendu.section_page) if pg],
+        'sections': [_numerotation(s._sectPr) for s in doc.sections] if p['sections_memoire'] else None,
         'largeur': round(sec.page_width.cm, 2) if sec.page_width else 21,
         'hauteur': round(sec.page_height.cm, 2) if sec.page_height else 29.7,
         'marges': [round(m.cm, 2) if m is not None else 2.5 for m in (sec.top_margin, sec.right_margin, sec.bottom_margin, sec.left_margin)],
         'nb_titres': len(rendu.titres),
         'titres': rendu.titres,
     }
+
+
+def _numerotation(sect):
+    n = sect.find(qn('w:pgNumType'))
+    if n is None:
+        return {'format': None, 'debut': None}
+    debut = n.get(qn('w:start'))
+    return {'format': n.get(qn('w:fmt')) or 'decimal', 'debut': int(debut) if debut else None}
 
 
 def numero_page(fmt, n, total):

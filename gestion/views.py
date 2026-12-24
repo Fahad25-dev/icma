@@ -328,11 +328,15 @@ from django.conf import settings  # noqa: E402
 from django.http import FileResponse, JsonResponse  # noqa: E402
 from django.utils.text import slugify  # noqa: E402
 
-from .docx_engine import DEFAUTS, appliquer, rendre_apercu  # noqa: E402
+from .docx_engine import DEFAUTS, appliquer, rendre_apercu, texte_pied  # noqa: E402
 from .forms import FormatageForm  # noqa: E402
 from .models import DocumentWord, VersionDocument  # noqa: E402
 
+GUIDE = {**DEFAUTS, 'toc_titre': 'SOMMAIRE', 'sections_memoire': True, 'intercalaires': True, 'listes_auto': True, 'numeroter_legendes': True}
 PRESETS = {
+    'guide_memoire': {'label': 'Guide – Mémoire (Times 12, interligne 1,5, 3 sections, intercalaires)', 'params': GUIDE},
+    'guide_these': {'label': 'Guide – Thèse (Times 14, interligne 1,5, 3 sections, intercalaires)', 'params': {
+        **GUIDE, 'taille': 14, 'h1_taille': 18, 'h2_taille': 16, 'h3_taille': 14, 'tableaux_taille': 12}},
     'memoire_classique': {'label': 'Mémoire universitaire classique (Times 12, interligne 1,5)', 'params': DEFAUTS},
     'memoire_moderne': {'label': 'Mémoire moderne (Arial 12, titres bleus numérotés)', 'params': {
         **DEFAUTS, 'police': 'Arial', 'titre_police': 'Arial', 'titre_couleur': '#1f4e79', 'h1_alignement': 'left',
@@ -387,7 +391,7 @@ def document_appliquer(request, pk):
     doc.parametres = params
     doc.statut = 'en_cours'
     doc.save()
-    return JsonResponse({'ok': True, 'page_garde': info['page_garde_detectee'], 'toc_existante': info['toc_existante']})
+    return JsonResponse({'ok': True, 'introduction': info['introduction_trouvee'], 'page_garde': info['page_garde_detectee'], 'toc_existante': info['toc_existante']})
 
 
 @login_required
@@ -433,7 +437,9 @@ def document_apercu(request, pk):
         apercu, erreur = None, str(exc)
     simulation = None
     if params:
-        simulation = {k: params.get(k, DEFAUTS[k]) for k in ('entete', 'pied', 'pagination', 'format_pagination', 'page_garde')}
+        simulation = {k: params.get(k, DEFAUTS[k]) for k in ('entete', 'pagination', 'format_pagination', 'page_garde')}
+        simulation['pied'] = texte_pied(params)
+        simulation['sections'] = apercu['sections'] if apercu else None
     return render(request, 'gestion/document_apercu.html', {
         'doc': doc, 'apercu': apercu, 'erreur': erreur, 'libelle': libelle, 'simulation': simulation,
     })
